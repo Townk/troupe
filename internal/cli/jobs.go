@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Townk/troupe/dialog"
 	"github.com/Townk/troupe/jobs"
 )
 
@@ -50,7 +51,12 @@ func runJobsCmd(args []string) int {
 	var measure bool
 	fs.StringVar(&stateRoot, "state-root", defaultJobsStateRoot(), "job-runner state directory (one subdir per job)")
 	fs.StringVar(&symbolsDB, "symbols-db", symbolsDBDefault, "Nerd Font symbols database for glyph:<name> icon resolution (env "+jobsSymbolsDBEnv+")")
-	fs.IntVar(&width, "width", 50, "pane width for measurement/sizing")
+	// Default matches the dialog widgets' own float width (I3 review: at the
+	// old 50-col default the >=2-job footer's 45 display cells exceeded
+	// InnerWidth(50)=44, so lipgloss auto-stretched the frame past the
+	// requested --width). footer() still degrades right-to-left for any
+	// narrower --width a caller passes explicitly.
+	fs.IntVar(&width, "width", dialog.FloatWidthDefault, "pane width for measurement/sizing")
 	fs.BoolVar(&measure, "measure", false, "print the rendered height for the current live-job count and exit (no TUI)")
 	_, code, done := parse(fs, args)
 	if done {

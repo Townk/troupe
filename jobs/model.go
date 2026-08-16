@@ -52,8 +52,16 @@ func pollCmd() tea.Cmd {
 	return tea.Every(pollEvery, func(time.Time) tea.Msg { return pollTickMsg{} })
 }
 
+// completedBeatCmd uses tea.Tick, NOT tea.Every: tea.Every aligns to the
+// wall clock (fine for pollCmd's steady repeating cadence), so a one-shot
+// deadline scheduled with it fires at the next wall-clock boundary that's a
+// multiple of completedBeat — anywhere from ~0 to completedBeat after this
+// call, not "completedBeat from now". tea.Tick re-schedules relative to
+// "now", giving the genuine ~1s beat the spec calls for instead of an
+// occasional near-instant flicker (see dialog/wave.go:208-211 for the same
+// distinction documented against waveTick's repeating case).
 func completedBeatCmd() tea.Cmd {
-	return tea.Every(completedBeat, func(time.Time) tea.Msg { return completedBeatMsg{} })
+	return tea.Tick(completedBeat, func(time.Time) tea.Msg { return completedBeatMsg{} })
 }
 
 // model is the bubbletea model. Unexported: Run/Measure are the only public

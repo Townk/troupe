@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/clipperhouse/displaywidth"
+
 	"github.com/Townk/troupe/dialog"
 )
 
@@ -202,6 +204,11 @@ func TestWindowBounds(t *testing.T) {
 		{"cursor in middle: both indicators", 4, 2, 2, 1, 3, true, true},
 		{"cursor at end: up only", 4, 3, 2, 2, 4, true, false},
 		{"empty list", 0, 0, 2, 0, 0, false, false},
+		// maxVis=3: jobs' real maxVisible (I1).
+		{"maxVis=3: fits entirely, no scroll", 3, 1, 3, 0, 3, false, false},
+		{"maxVis=3: cursor at start: down only", 5, 0, 3, 0, 3, false, true},
+		{"maxVis=3: cursor centered: both indicators", 5, 2, 3, 1, 4, true, true},
+		{"maxVis=3: cursor at end: up only", 5, 4, 3, 2, 5, true, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -215,53 +222,132 @@ func TestWindowBounds(t *testing.T) {
 	}
 }
 
-// --- footer: the KeyHint status line, pinned exactly (spec §6) -------------
+// --- footer: the KeyHint status line, pinned exactly (spec §6), including
+// the I3 width-safe degrade order (drop logs, then cancel; navigate and
+// dismiss never drop). -------------------------------------------------------
+
+var (
+	footerDismiss = string(hintDismiss) + " dismiss"
+	footerCancel  = string(hintCtrl) + " C cancel"
+	footerLogs    = string(hintEnter) + " logs"
+)
 
 func TestFooter(t *testing.T) {
 	th := dialog.DefaultTheme()
 
-	wantNoCursor := fmt.Sprintf("%s dismiss · %s C cancel · %s logs", string(hintDismiss), string(hintCtrl), string(hintEnter))
-	if got := strip(footer(th, false)); got != wantNoCursor {
-		t.Errorf("footer(hasCursor=false):\n got  %q\n want %q", got, wantNoCursor)
+	tests := []struct {
+		name      string
+		hasCursor bool
+		innerW    int
+		want      string
+	}{
+		{
+			name:      "no cursor, plenty of room: full footer",
+			hasCursor: false, innerW: 51, // width=57's innerW
+			want: footerDismiss + " · " + footerCancel + " · " + footerLogs,
+		},
+		{
+			name:      "no cursor, exact fit (31 cells): full footer",
+			hasCursor: false, innerW: 31,
+			want: footerDismiss + " · " + footerCancel + " · " + footerLogs,
+		},
+		{
+			name:      "no cursor, too narrow for logs: drops logs",
+			hasCursor: false, innerW: 25,
+			want: footerDismiss + " · " + footerCancel,
+		},
+		{
+			name:      "no cursor, too narrow for logs+cancel: drops both",
+			hasCursor: false, innerW: 15,
+			want: footerDismiss,
+		},
+		{
+			name:      "cursor, plenty of room (width=57's innerW=51): full footer",
+			hasCursor: true, innerW: 51,
+			want: "↑↓ navigate · " + footerDismiss + " · " + footerCancel + " · " + footerLogs,
+		},
+		{
+			name:      "cursor, old width=50's innerW=44: drops logs only (the I3 regression case)",
+			hasCursor: true, innerW: 44,
+			want: "↑↓ navigate · " + footerDismiss + " · " + footerCancel,
+		},
+		{
+			name:      "cursor, too narrow for cancel too: drops both",
+			hasCursor: true, innerW: 30,
+			want: "↑↓ navigate · " + footerDismiss,
+		},
+		{
+			name:      "cursor, below the navigate+dismiss floor: still just navigate+dismiss (cannot narrow further)",
+			hasCursor: true, innerW: 20,
+			want: "↑↓ navigate · " + footerDismiss,
+		},
 	}
-
-	wantCursor := fmt.Sprintf("↑↓ navigate · %s dismiss · %s C cancel · %s logs", string(hintDismiss), string(hintCtrl), string(hintEnter))
-	if got := strip(footer(th, true)); got != wantCursor {
-		t.Errorf("footer(hasCursor=true):\n got  %q\n want %q", got, wantCursor)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := strip(footer(th, tt.hasCursor, tt.innerW))
+			if got != tt.want {
+				t.Errorf("footer(hasCursor=%v, innerW=%d):\n got  %q\n want %q", tt.hasCursor, tt.innerW, got, tt.want)
+			}
+			if w := displaywidth.String(got); tt.innerW >= 23 && tt.hasCursor && w > tt.innerW {
+				t.Errorf("footer exceeds innerW=%d: width=%d %q", tt.innerW, w, got)
+			}
+		})
 	}
 }
 
-// --- Render: full-widget structural assertions for the three scenarios -----
+// --- Render: FULL-FRAME golden strings for the three approved mock
+// scenarios, at the new default width (57, dialog.FloatWidthDefault), with
+// the map-fake resolver. These ARE the render contract: byte-for-byte
+// (post-ANSI-strip) pins of the entire bordered frame, not just
+// containment checks — they demonstrate the I1 3-entries/17-row layout and
+// the I3 width discipline (every line's display width == the requested
+// width, never more) in one shot. Generated once from the (now-fixed)
+// implementation and reviewed by eye against every spec §6 rule (cap
+// placement per percent, cursor/navigate presence, footer glyph order and
+// content, overflow glyphs, row counts) before being pinned — see the task
+// report for the review notes. -----------------------------------------------
+
+const goldenWidth = 57 // dialog.FloatWidthDefault — jobs' new default (I3)
+
+var goldenSingle = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Job runner                                       │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│       Sync repo                                       │\n│      🭽▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔    0.0%  │\n│       ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  │\n│  \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs                      │\n╰───────────────────────────────────────────────────────╯"
+
+var goldenMulti = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Job runner                                       │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│          Tick 2 of 5                                  │\n│    ➜    ████████████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   57.2%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  │\n│          Fetching                                     │\n│         ████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   10.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  │\n│  ↑↓ navigate · \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs        │\n╰───────────────────────────────────────────────────────╯"
+
+var goldenOverflow = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Job runner                                       │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                           \U0010f077                           │\n│          msg b                                        │\n│         ███████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   20.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  │\n│          msg c                                        │\n│    ➜    ███████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   30.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  │\n│          msg d                                        │\n│         ██████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   40.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  │\n│                           \U0010f078                           │\n│  ↑↓ navigate · \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs        │\n╰───────────────────────────────────────────────────────╯"
+
+// rowWidths returns each line's display width (post-ANSI-strip).
+func rowWidths(plain string) []int {
+	lines := strings.Split(plain, "\n")
+	widths := make([]int, len(lines))
+	for i, l := range lines {
+		widths[i] = displaywidth.String(l)
+	}
+	return widths
+}
+
+// assertNoRowExceeds fails if any rendered row's display width exceeds want
+// (I3: no row may overflow the requested --width).
+func assertNoRowExceeds(t *testing.T, plain string, want int) {
+	t.Helper()
+	for i, w := range rowWidths(plain) {
+		if w > want {
+			t.Errorf("row %d width=%d exceeds requested width=%d: %q", i, w, want, strings.Split(plain, "\n")[i])
+		}
+	}
+}
 
 func TestRenderSingleJobNoCursor(t *testing.T) {
 	th := dialog.DefaultTheme()
 	jobsList := []Job{{ID: "a", Title: "Sync repo", Percent: 0.0, Icon: "glyph:tick"}}
-	plain := strip(Render(jobsList, 0, 50, th, testResolver()))
+	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver()))
 
-	if !strings.Contains(plain, "▓▓▓ "+Title) {
-		t.Error("title missing")
+	if plain != goldenSingle {
+		t.Fatalf("single/no-cursor golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenSingle)
 	}
-	if strings.Contains(plain, string(cursorGlyph)) {
-		t.Error("cursor must not appear with a single job")
+	if n := strings.Count(plain, "\n") + 1; n != 9 {
+		t.Errorf("rendered height = %d, want 9", n)
 	}
-	if strings.Contains(plain, "navigate") {
-		t.Error("navigate hint must not appear with a single job")
-	}
-	if !strings.Contains(plain, string(barCapLeft)) {
-		t.Error("0% bar must show the left cap")
-	}
-	if strings.Contains(plain, string(barCapRight)) {
-		t.Error("0% bar must not show the right cap")
-	}
-	if !strings.Contains(plain, "Sync repo") {
-		t.Error("message (fallback: title) missing")
-	}
-	if !strings.Contains(plain, "0.0%") {
-		t.Error("percent missing")
-	}
-	if n := len(strings.Split(plain, "\n")); n > 17 {
-		t.Errorf("rendered height = %d, want <=17", n)
-	}
+	assertNoRowExceeds(t, plain, goldenWidth)
 }
 
 func TestRenderMultiJobCursor(t *testing.T) {
@@ -270,26 +356,18 @@ func TestRenderMultiJobCursor(t *testing.T) {
 		{ID: "a", Title: "Sync repo", Message: "Tick 2 of 5", Percent: 57.2, Icon: "glyph:tick"},
 		{ID: "b", Title: "Warm cache", Message: "Fetching", Percent: 10.0, Icon: "glyph:tick"},
 	}
-	plain := strip(Render(jobsList, 0, 50, th, testResolver()))
+	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver()))
 
-	if !strings.Contains(plain, string(cursorGlyph)) {
-		t.Error("cursor must appear with >=2 jobs")
+	if plain != goldenMulti {
+		t.Fatalf("multi/cursor golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenMulti)
 	}
-	if !strings.Contains(plain, "↑↓ navigate") {
-		t.Error("navigate hint must appear with >=2 jobs")
-	}
-	if !strings.Contains(plain, "57.2%") || !strings.Contains(plain, "10.0%") {
-		t.Error("both job percentages must render")
-	}
-	if !strings.Contains(plain, "Tick 2 of 5") || !strings.Contains(plain, "Fetching") {
-		t.Error("both job messages must render")
+	if n := strings.Count(plain, "\n") + 1; n != 12 {
+		t.Errorf("rendered height = %d, want 12", n)
 	}
 	if strings.Contains(plain, string(overflowUp)) || strings.Contains(plain, string(overflowDown)) {
-		t.Error("no overflow indicators expected when every job fits")
+		t.Error("no overflow indicators expected when every job fits (maxVisible=3, only 2 jobs)")
 	}
-	if n := len(strings.Split(plain, "\n")); n > 17 {
-		t.Errorf("rendered height = %d, want <=17", n)
-	}
+	assertNoRowExceeds(t, plain, goldenWidth)
 }
 
 func TestRenderOverflowBothIndicators(t *testing.T) {
@@ -299,25 +377,64 @@ func TestRenderOverflowBothIndicators(t *testing.T) {
 		{ID: "b", Title: "Job B", Message: "msg b", Percent: 20.0, Icon: "glyph:tick"},
 		{ID: "c", Title: "Job C", Message: "msg c", Percent: 30.0, Icon: "glyph:tick"},
 		{ID: "d", Title: "Job D", Message: "msg d", Percent: 40.0, Icon: "glyph:tick"},
+		{ID: "e", Title: "Job E", Message: "msg e", Percent: 50.0, Icon: "glyph:tick"},
 	}
-	// cursor=2 centers the window on job C, leaving jobs both above (A) and
-	// below (D) the visible window: both overflow indicators must show.
-	plain := strip(Render(jobsList, 2, 50, th, testResolver()))
+	// 5 jobs, maxVisible=3 (I1): cursor=2 centers the window on job C
+	// (indices 1..3 = b, c, d), leaving jobs both above (a) and below (e)
+	// the visible window — both overflow indicators must show, and the
+	// window shows exactly 3 entries (I1's spec-mandated count).
+	plain := strip(Render(jobsList, 2, goldenWidth, th, testResolver()))
 
-	if !strings.Contains(plain, string(overflowUp)) {
-		t.Error("up overflow indicator missing")
+	if plain != goldenOverflow {
+		t.Fatalf("overflow/both-indicators golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenOverflow)
 	}
-	if !strings.Contains(plain, string(overflowDown)) {
-		t.Error("down overflow indicator missing")
+	if n := strings.Count(plain, "\n") + 1; n != 17 {
+		t.Errorf("rendered height = %d, want exactly 17 (the worst-case ceiling)", n)
 	}
-	if strings.Contains(plain, "msg a") || strings.Contains(plain, "msg d") {
-		t.Error("jobs outside the window must not render")
+	if strings.Contains(plain, "msg a") || strings.Contains(plain, "msg e") {
+		t.Error("jobs outside the 3-entry window must not render")
 	}
-	if !strings.Contains(plain, "msg b") || !strings.Contains(plain, "msg c") {
-		t.Error("jobs inside the window must render")
+	assertNoRowExceeds(t, plain, goldenWidth)
+}
+
+// TestFooterWidthStress (I3 covering evidence): across a realistic width
+// range (>=30 — below that even the non-droppable navigate+dismiss floor
+// can exceed innerW, an inherent floor given "dismiss never drops", not a
+// bug) and every scenario's job count/cursor position, no rendered row's
+// display width may exceed the requested --width. This is the case that
+// used to fail at the OLD default (width=50: the >=2-job footer's 45 cells
+// exceeded InnerWidth(50)=44, so lipgloss stretched the frame to 51 cols).
+func TestFooterWidthStress(t *testing.T) {
+	th := dialog.DefaultTheme()
+	single := []Job{{ID: "a", Title: "Sync repo", Percent: 0.0, Icon: "glyph:tick"}}
+	multi := []Job{
+		{ID: "a", Title: "Sync repo", Message: "Tick 2 of 5", Percent: 57.2, Icon: "glyph:tick"},
+		{ID: "b", Title: "Warm cache", Message: "Fetching", Percent: 10.0, Icon: "glyph:tick"},
 	}
-	if n := len(strings.Split(plain, "\n")); n > 17 {
-		t.Errorf("rendered height = %d, want <=17 (got %d)", n, n)
+	var overflow []Job
+	for i := 0; i < 5; i++ {
+		overflow = append(overflow, Job{ID: fmt.Sprintf("j%d", i), Title: fmt.Sprintf("Job %d", i), Percent: float64(i * 10)})
+	}
+
+	widths := []int{30, 35, 40, 44, 50, 57, 64, 80, 100}
+	scenarios := []struct {
+		name    string
+		jobs    []Job
+		cursors []int
+	}{
+		{"single", single, []int{0}},
+		{"multi", multi, []int{0, 1}},
+		{"overflow", overflow, []int{0, 1, 2, 3, 4}},
+	}
+	for _, sc := range scenarios {
+		for _, w := range widths {
+			for _, cursor := range sc.cursors {
+				t.Run(fmt.Sprintf("%s/width=%d/cursor=%d", sc.name, w, cursor), func(t *testing.T) {
+					plain := strip(Render(sc.jobs, cursor, w, th, testResolver()))
+					assertNoRowExceeds(t, plain, w)
+				})
+			}
+		}
 	}
 }
 

@@ -38,18 +38,21 @@ const Title = "Job runner"
 
 // Layout constants (spec §6): fixed-width columns around the variable-width
 // bar, and the entries-at-once budget that keeps the total render at or
-// under the 17-row ceiling even when both overflow indicators are showing
-// (2 fixed indicator rows + maxVisible*3 entry rows + the frame chrome's own
-// fixed overhead must stay <=17 — see TestRowBudget).
+// under the 17-row ceiling even when both overflow indicators are showing.
+// jobsInset=0 (jobs' own chrome cost, not dialog/frame.go's — the frame's
+// inset knob just isn't spent here) so the worst case is exactly 17: 2
+// borders + 1 top pad (jobsPadding) + title + rule + the up-indicator +
+// maxVisible*3 entry rows + the down-indicator + the footer = 2+1+1+1+1+9+1+1
+// = 17 — see TestRowBudget.
 const (
 	jobsPadding   = 1
-	jobsInset     = 1
+	jobsInset     = 0
 	marginW       = 2 // left margin before the cursor/icon column
 	gapW          = 2 // gap between gutter columns
 	iconW         = 1
 	cursorColW    = 1
 	percentFieldW = 6 // right-aligned field, wide enough for "100.0%"
-	maxVisible    = 2 // job entries shown at once
+	maxVisible    = 3 // job entries shown at once
 )
 
 // indeterminatePercent is rendered in the percent field when a job's percent
@@ -238,21 +241,88 @@ func keyWordStyles(t dialog.Theme) (key, word lipgloss.Style) {
 	return key, word
 }
 
-// footer builds the KeyHint status line: "↑↑↓ navigate" (only when a cursor
-// is shown, i.e. >=2 jobs) · dismiss · cancel · logs.
-func footer(t dialog.Theme, hasCursor bool) string {
+// hintSep is the separator KeyHint segments join on, in both its plain
+// (width-measurement) and styled forms.
+const hintSep = " · "
+
+// footerSegment is one candidate KeyHint segment of the footer: a stable
+// name (for the degrade order below), its plain text (for width
+// measurement), and a render func producing the styled form.
+type footerSegment struct {
+	name   string
+	plain  string
+	render func(key, word lipgloss.Style) string
+}
+
+// footerDegradeOrder lists segments droppable when the footer doesn't fit
+// innerW, right-to-left (spec-adjacent widget contract, reviewer-adjudicated
+// I3): "logs" first, then "cancel". "navigate" and "dismiss" never drop —
+// dismiss is the one non-negotiable affordance, and navigate is cursor
+// mode's own on/off switch (spec: only present with >=2 jobs), not a width
+// degrade candidate.
+var footerDegradeOrder = []string{"logs", "cancel"}
+
+// footer builds the KeyHint status line: "↑↓ navigate" (only when a cursor
+// is shown, i.e. >=2 jobs) · dismiss · cancel · logs — narrowed, right to
+// left (logs, then cancel), whenever the full line would exceed innerW, so
+// no rendered row ever overflows the requested --width (I3).
+func footer(t dialog.Theme, hasCursor bool, innerW int) string {
 	key, word := keyWordStyles(t)
-	sep := word.Render(" · ")
-	var segs []string
+
+	var segs []footerSegment
 	if hasCursor {
-		segs = append(segs, dialog.KeyHint(key, word, "navigate", "↑↓"))
+		segs = append(segs, footerSegment{
+			name: "navigate", plain: "↑↓ navigate",
+			render: func(key, word lipgloss.Style) string { return dialog.KeyHint(key, word, "navigate", "↑↓") },
+		})
 	}
 	segs = append(segs,
-		dialog.KeyHint(key, word, "dismiss", string(hintDismiss)),
-		dialog.KeyHint(key, word, "cancel", string(hintCtrl), "C"),
-		dialog.KeyHint(key, word, "logs", string(hintEnter)),
+		footerSegment{
+			name: "dismiss", plain: string(hintDismiss) + " dismiss",
+			render: func(key, word lipgloss.Style) string {
+				return dialog.KeyHint(key, word, "dismiss", string(hintDismiss))
+			},
+		},
+		footerSegment{
+			name: "cancel", plain: string(hintCtrl) + " C cancel",
+			render: func(key, word lipgloss.Style) string {
+				return dialog.KeyHint(key, word, "cancel", string(hintCtrl), "C")
+			},
+		},
+		footerSegment{
+			name: "logs", plain: string(hintEnter) + " logs",
+			render: func(key, word lipgloss.Style) string { return dialog.KeyHint(key, word, "logs", string(hintEnter)) },
+		},
 	)
-	return strings.Join(segs, sep)
+
+	plainWidth := func(list []footerSegment) int {
+		w := 0
+		for i, s := range list {
+			if i > 0 {
+				w += displaywidth.String(hintSep)
+			}
+			w += displaywidth.String(s.plain)
+		}
+		return w
+	}
+
+	for _, dropName := range footerDegradeOrder {
+		if innerW <= 0 || plainWidth(segs) <= innerW {
+			break
+		}
+		for i, s := range segs {
+			if s.name == dropName {
+				segs = append(segs[:i], segs[i+1:]...)
+				break
+			}
+		}
+	}
+
+	rendered := make([]string, len(segs))
+	for i, s := range segs {
+		rendered[i] = s.render(key, word)
+	}
+	return strings.Join(rendered, word.Render(hintSep))
 }
 
 // Render draws the full dashboard: frame chrome (via dialog.RenderFrame, the
@@ -281,6 +351,6 @@ func Render(jobsList []Job, cursor, width int, t dialog.Theme, resolver IconReso
 	}
 
 	body := strings.Join(rows, "\n")
-	hint := footer(t, hasCursor)
+	hint := footer(t, hasCursor, innerW)
 	return dialog.RenderFrame(t, "default", Title, []string{body}, hint, width, jobsPadding, jobsInset)
 }

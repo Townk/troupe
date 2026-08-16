@@ -50,6 +50,20 @@ func TestJobsOptionsMapping(t *testing.T) {
 	}
 }
 
+// TestJobsDefaultWidth (I3): the default --width is dialog.FloatWidthDefault
+// (57), not the old 50 — at 50 the >=2-job footer's 45 display cells
+// exceeded InnerWidth(50)=44, so lipgloss stretched the frame a column past
+// the requested --width.
+func TestJobsDefaultWidth(t *testing.T) {
+	got := stubJobsWidget(t, jobs.Outcome{}, nil)
+	if code, _, _ := runTroupe("jobs"); code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if got.Width != dialog.FloatWidthDefault {
+		t.Errorf("default Width = %d, want %d", got.Width, dialog.FloatWidthDefault)
+	}
+}
+
 func TestJobsDefaultStateRoot(t *testing.T) {
 	got := stubJobsWidget(t, jobs.Outcome{}, nil)
 	code, _, _ := runTroupe("jobs")

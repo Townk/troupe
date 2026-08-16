@@ -44,3 +44,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README library example: `dialog.ConfirmResult` has `Cancelled`/`Value`
   fields, not `Affirmative` — corrected the sample to compile against the
   real API.
+- `jobs`: the overflow window now shows 3 entries (not 2), matching the
+  spec's overflow mock — `jobsInset` is jobs' own chrome cost (not
+  `dialog/frame.go`'s), so freeing it lets `maxVisible` grow to 3 while
+  the worst case (both overflow indicators) still lands at exactly the
+  17-row ceiling. The post-last-job "completed beat" now uses a genuine
+  one-shot relative delay (`tea.Tick`) instead of `tea.Every`, which
+  aligns to the wall clock and could fire the `empty` action after as
+  little as ~0ms instead of the intended ~1s. The `>=2`-job footer no
+  longer forces the frame past the requested `--width` (it used to at the
+  old 50-col default: 45 display cells against `InnerWidth(50)`=44) — the
+  default width is now `dialog.FloatWidthDefault` (57), and the footer
+  itself degrades right-to-left (dropping `logs`, then `cancel`; `dismiss`
+  never drops) whenever it still wouldn't fit a narrower `--width`.

@@ -231,6 +231,31 @@ func TestModelStartsInCompletedBeatWhenNoJobsFromTheStart(t *testing.T) {
 	}
 }
 
+// TestCompletedBeatCmdWaitsFullDuration (I2): completedBeatCmd must be a
+// genuine relative one-shot delay (tea.Tick), not tea.Every, which aligns
+// to the wall clock — a one-shot deadline scheduled with tea.Every fires at
+// the next wall-clock boundary that's a multiple of completedBeat, which can
+// be anywhere from ~0 to completedBeat after the call, not "completedBeat
+// from now". This executes the real returned tea.Cmd (not a message
+// injected by hand) and asserts it never returns before completedBeat has
+// actually elapsed.
+func TestCompletedBeatCmdWaitsFullDuration(t *testing.T) {
+	orig := completedBeat
+	completedBeat = 200 * time.Millisecond
+	t.Cleanup(func() { completedBeat = orig })
+
+	start := time.Now()
+	msg := completedBeatCmd()()
+	elapsed := time.Since(start)
+
+	if _, ok := msg.(completedBeatMsg); !ok {
+		t.Fatalf("completedBeatCmd() produced %T, want completedBeatMsg", msg)
+	}
+	if elapsed < completedBeat {
+		t.Errorf("completedBeatCmd fired after %v, want >= %v (must be a relative one-shot delay, not wall-clock-aligned)", elapsed, completedBeat)
+	}
+}
+
 // --- Measure -------------------------------------------------------------------
 
 func TestMeasureMatchesRenderedHeight(t *testing.T) {
