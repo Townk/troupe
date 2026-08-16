@@ -82,6 +82,36 @@ type model struct {
 	// mid-transition frame (e.g. a job's row count about to settle back),
 	// not a real content-height change.
 	heightDivergent bool
+
+	// barWidthRatchet is the shared bar width every entry in this frame
+	// renders with, once ratcheted (the user's bar-width contract point 3):
+	// 0 means "unset — no render has happened yet"; otherwise it's the
+	// minimum natural bar width (Render.NaturalBarWidth) ever observed this
+	// process run. It only ever shrinks — a later poll whose widest percent
+	// text got shorter (so bars could grow back) still renders at this
+	// narrower width — and resets only on a fresh process (a resize wire
+	// relaunch starts a new model, and so a fresh ratchet: contract's
+	// explicit "keep it simple" call).
+	barWidthRatchet int
+}
+
+// applyBarWidthRatchet recomputes this state's natural (unratcheted) bar
+// width and folds it into the shrink-only ratchet: the ratchet only ever
+// moves down to a new, smaller natural width, never back up. Called from
+// every Update path that can change what's visible (poll, cursor move,
+// resize) and once at construction, so by the time render()/View() runs,
+// m.barWidthRatchet already reflects the current jobsList/cursor/width —
+// render() itself has a value receiver and cannot persist state, so this
+// mutation must happen here, in Update, not there (contract point 4: render
+// stays pure, the model owns the ratchet).
+func (m *model) applyBarWidthRatchet() {
+	natural := NaturalBarWidth(m.jobsList, m.cursor, m.opts.Width)
+	if natural <= 0 {
+		return
+	}
+	if m.barWidthRatchet == 0 || natural < m.barWidthRatchet {
+		m.barWidthRatchet = natural
+	}
 }
 
 func newModel(o Options) model {
@@ -101,6 +131,7 @@ func newModel(o Options) model {
 			}
 		}
 	}
+	m.applyBarWidthRatchet()
 	return m
 }
 
@@ -127,6 +158,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.opts.Width = msg.Width
+		m.applyBarWidthRatchet()
 		return m, nil
 
 	case pollTickMsg:
@@ -140,6 +172,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.cursor < 0 {
 			m.cursor = 0
 		}
+		m.applyBarWidthRatchet()
 
 		// The resize wire (0/absent LaunchedHeight means "never emit
 		// resize" — every inline caller): compare THIS poll's full-frame
@@ -182,11 +215,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.cursor < len(m.jobsList)-1 {
 				m.cursor++
 			}
+			m.applyBarWidthRatchet()
 			return m, nil
 		case msg.Code == 'k' || msg.Code == tea.KeyUp:
 			if m.cursor > 0 {
 				m.cursor--
 			}
+			m.applyBarWidthRatchet()
 			return m, nil
 		}
 		return m, nil
@@ -195,7 +230,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) render() string {
-	return Render(m.jobsList, m.cursor, m.opts.Width, m.opts.Theme, m.opts.Resolver)
+	return Render(m.jobsList, m.cursor, m.opts.Width, m.opts.Theme, m.opts.Resolver, m.barWidthRatchet)
 }
 
 func (m model) View() tea.View {

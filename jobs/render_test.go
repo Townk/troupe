@@ -98,27 +98,26 @@ func TestFormatPercent(t *testing.T) {
 // --- entryLines: the 3-row entry contract, pinned exactly for all three
 // approved mock scenarios (single/no-cursor, multi/cursor, overflow). -------
 
-// TestEntryLinesSingleNoCursor pins the no-cursor gutter (border-inset then
-// exactly marginW spaces then icon, no reserved cursor column) and the
-// bar-flex gap contract: the bar's right cap sits exactly gapW columns from
-// the percent text always, so a short text ("0%") grows the bar past its
-// nominal c.barW baseline by however many columns the text is short of
-// percentFieldW.
+// TestEntryLinesSingleNoCursor pins the title-aligned gutter (no left margin
+// of its own — the gutter fix: the entry starts at the same body column the
+// title's "▓▓▓" sits at, so single-task rows go straight from the frame
+// inset to the icon) and the shared-field percent contract: the field width
+// passed to computeCols (here 2, "0%"'s own width) is what the bar's width
+// is sized against — no more per-row flex.
 func TestEntryLinesSingleNoCursor(t *testing.T) {
 	th := dialog.DefaultTheme()
-	innerW := dialog.InnerWidth(50) // 44
-	c := computeCols(innerW, false) // hasCursor=false: prefix=5, barW=32 (nominal)
+	innerW := dialog.InnerWidth(50)    // 44
+	c := computeCols(innerW, false, 2) // hasCursor=false, fieldW=2 ("0%"): prefix=3, barW=37
 
 	job := Job{Title: "Sync repo", Message: "", Percent: 0.0, Icon: "glyph:tick"}
 	lines := entryLines(job, false, c, innerW, th, testResolver())
 	got := [3]string{strip(lines[0]), strip(lines[1]), strip(lines[2])}
 
-	rowBarW := c.barW + percentFieldW - len("0%") // 32+5-2=35
-	wantMsg := strings.Repeat(" ", 5) + "Sync repo"
-	wantBar := strings.Repeat(" ", 2) + string(testIcon) + strings.Repeat(" ", 2) +
-		string(barCapLeft) + strings.Repeat(string(barBaseGlyph), rowBarW-1) +
+	wantMsg := strings.Repeat(" ", 3) + "Sync repo"
+	wantBar := string(testIcon) + strings.Repeat(" ", 2) +
+		string(barCapLeft) + strings.Repeat(string(barBaseGlyph), c.barW-1) +
 		strings.Repeat(" ", 2) + "0%"
-	wantRule := strings.Repeat(" ", 5) + strings.Repeat(string(barBaseGlyph), rowBarW)
+	wantRule := strings.Repeat(" ", 3) + strings.Repeat(string(barBaseGlyph), c.barW)
 
 	want := [3]string{wantMsg, wantBar, wantRule}
 	if got != want {
@@ -126,15 +125,18 @@ func TestEntryLinesSingleNoCursor(t *testing.T) {
 	}
 }
 
-// TestEntryLinesMultiCursor pins the cursor gutter (border-inset, marginW
-// spaces, ➜/blank, gapW, icon) and the bar-flex gap contract across two rows
-// with different percent-text lengths ("57.2%" at the percentFieldW
-// baseline vs. the shorter "10%"), proving both rows still land the gap at
-// exactly gapW columns despite their different bar widths.
+// TestEntryLinesMultiCursor pins the cursor gutter (border-inset, ➜/blank,
+// gapW, icon — no separate left margin) and the shared bar-width contract
+// (the user's bar-width contract point 2): two rows with different
+// percent-text lengths ("57.2%", 5-wide, vs the shorter "10%", 3-wide)
+// share ONE field width (the widest, 5) and ONE bar width — proving the
+// bars, and therefore their right caps, land in exactly the same column
+// despite the different percent-text lengths; the narrower text simply
+// right-aligns within the shared field, growing ITS gap to the cap instead.
 func TestEntryLinesMultiCursor(t *testing.T) {
 	th := dialog.DefaultTheme()
 	innerW := dialog.InnerWidth(50)
-	c := computeCols(innerW, true) // hasCursor=true: prefix=8, barW=29 (nominal)
+	c := computeCols(innerW, true, 5) // hasCursor=true, fieldW=5 (widest: "57.2%"): prefix=6, barW=31
 
 	job0 := Job{Title: "Sync repo", Message: "Tick 2 of 5", Percent: 57.2, Icon: "glyph:tick"}
 	job1 := Job{Title: "Warm cache", Message: "Fetching", Percent: 10.0, Icon: "glyph:tick"}
@@ -142,21 +144,19 @@ func TestEntryLinesMultiCursor(t *testing.T) {
 	got0 := entryLines(job0, true, c, innerW, th, testResolver())
 	got1 := entryLines(job1, false, c, innerW, th, testResolver())
 
-	rowBarW0 := c.barW + percentFieldW - len("57.2%") // 29+5-5=29 (== nominal)
-	wantMsg0 := strings.Repeat(" ", 8) + "Tick 2 of 5"
-	wantBar0 := strings.Repeat(" ", 2) + string(cursorGlyph) + strings.Repeat(" ", 2) +
+	wantMsg0 := strings.Repeat(" ", 6) + "Tick 2 of 5"
+	wantBar0 := string(cursorGlyph) + strings.Repeat(" ", 2) +
 		string(testIcon) + strings.Repeat(" ", 2) +
-		strings.Repeat(string(barFillGlyph), 17) + strings.Repeat(string(barBaseGlyph), rowBarW0-17-1) + string(barCapRight) +
+		strings.Repeat(string(barFillGlyph), 18) + strings.Repeat(string(barBaseGlyph), c.barW-18-1) + string(barCapRight) +
 		strings.Repeat(" ", 2) + "57.2%"
-	wantRule0 := strings.Repeat(" ", 8) + strings.Repeat(string(barBaseGlyph), rowBarW0)
+	wantRule0 := strings.Repeat(" ", 6) + strings.Repeat(string(barBaseGlyph), c.barW)
 
-	rowBarW1 := c.barW + percentFieldW - len("10%") // 29+5-3=31
-	wantMsg1 := strings.Repeat(" ", 8) + "Fetching"
-	wantBar1 := strings.Repeat(" ", 2) + " " + strings.Repeat(" ", 2) +
+	wantMsg1 := strings.Repeat(" ", 6) + "Fetching"
+	wantBar1 := " " + strings.Repeat(" ", 2) +
 		string(testIcon) + strings.Repeat(" ", 2) +
-		strings.Repeat(string(barFillGlyph), 3) + strings.Repeat(string(barBaseGlyph), rowBarW1-3-1) + string(barCapRight) +
-		strings.Repeat(" ", 2) + "10%"
-	wantRule1 := strings.Repeat(" ", 8) + strings.Repeat(string(barBaseGlyph), rowBarW1)
+		strings.Repeat(string(barFillGlyph), 3) + strings.Repeat(string(barBaseGlyph), c.barW-3-1) + string(barCapRight) +
+		strings.Repeat(" ", 2) + "  10%" // right-aligned in the 5-wide shared field
+	wantRule1 := strings.Repeat(" ", 6) + strings.Repeat(string(barBaseGlyph), c.barW)
 
 	if s := strip(got0[0]); s != wantMsg0 {
 		t.Errorf("job0 msg row:\n got  %q\n want %q", s, wantMsg0)
@@ -176,12 +176,20 @@ func TestEntryLinesMultiCursor(t *testing.T) {
 	if s := strip(got1[2]); s != wantRule1 {
 		t.Errorf("job1 rule row:\n got  %q\n want %q", s, wantRule1)
 	}
+
+	// Cap-column alignment (explicit, beyond the golden pin below): both
+	// rows' right cap must land at the exact same DISPLAY column,
+	// prefixW+barW in (byte/rune offset would be wrong here — the cursor
+	// glyph and the blank it stands in for are different byte lengths).
+	if capCol0, capCol1 := capColumn(strip(got0[1])), capColumn(strip(got1[1])); capCol0 != capCol1 {
+		t.Fatalf("right caps not column-aligned: job0 at %d, job1 at %d", capCol0, capCol1)
+	}
 }
 
 func TestEntryLinesOverflowWindow(t *testing.T) {
 	th := dialog.DefaultTheme()
 	innerW := dialog.InnerWidth(50)
-	c := computeCols(innerW, true)
+	c := computeCols(innerW, true, 3) // fieldW=3: "20%"/"30%" both 3-wide
 
 	jobB := Job{Title: "Job B", Message: "msg b", Percent: 20.0, Icon: "glyph:tick"}
 	jobC := Job{Title: "Job C", Message: "msg c", Percent: 30.0, Icon: "glyph:tick"}
@@ -189,14 +197,13 @@ func TestEntryLinesOverflowWindow(t *testing.T) {
 	gotB := entryLines(jobB, false, c, innerW, th, testResolver())
 	gotC := entryLines(jobC, true, c, innerW, th, testResolver())
 
-	rowBarW := c.barW + percentFieldW - len("20%") // == len("30%") too: 29+5-3=31
-	wantBarB := strings.Repeat(" ", 2) + " " + strings.Repeat(" ", 2) +
+	wantBarB := " " + strings.Repeat(" ", 2) +
 		string(testIcon) + strings.Repeat(" ", 2) +
-		strings.Repeat(string(barFillGlyph), 6) + strings.Repeat(string(barBaseGlyph), rowBarW-6-1) + string(barCapRight) +
+		strings.Repeat(string(barFillGlyph), 7) + strings.Repeat(string(barBaseGlyph), c.barW-7-1) + string(barCapRight) +
 		strings.Repeat(" ", 2) + "20%"
-	wantBarC := strings.Repeat(" ", 2) + string(cursorGlyph) + strings.Repeat(" ", 2) +
+	wantBarC := string(cursorGlyph) + strings.Repeat(" ", 2) +
 		string(testIcon) + strings.Repeat(" ", 2) +
-		strings.Repeat(string(barFillGlyph), 9) + strings.Repeat(string(barBaseGlyph), rowBarW-9-1) + string(barCapRight) +
+		strings.Repeat(string(barFillGlyph), 10) + strings.Repeat(string(barBaseGlyph), c.barW-10-1) + string(barCapRight) +
 		strings.Repeat(" ", 2) + "30%"
 
 	if s := strip(gotB[1]); s != wantBarB {
@@ -346,16 +353,61 @@ func TestFooterEmptyStateIsDismissOnly(t *testing.T) {
 
 const goldenWidth = 57 // dialog.FloatWidthDefault — jobs' new default (I3)
 
-var goldenSingle = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│       Sync repo                                       │\n│    \uf00c  🭽▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  0%  │\n│       ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔      │\n│                                                       │\n│  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss                      │\n╰───────────────────────────────────────────────────────╯"
+var goldenSingle = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│     Sync repo                                         │\n│  \uf00c  🭽▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  0%  │\n│     ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔      │\n│                                                       │\n│  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss                      │\n╰───────────────────────────────────────────────────────╯"
 
-var goldenMulti = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│          Tick 2 of 5                                  │\n│    ➜  \uf00c  █████████████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  57.2%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔         │\n│          Fetching                                     │\n│       \uf00c  ████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  10%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│                                                       │\n│  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss · ↑↓/jk navigate     │\n╰───────────────────────────────────────────────────────╯"
+var goldenMulti = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│        Tick 2 of 5                                    │\n│  ➜  \uf00c  ██████████████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  57.2%  │\n│        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔         │\n│        Fetching                                       │\n│     \uf00c  ████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾    10%  │\n│        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔         │\n│                                                       │\n│  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss · ↑↓/jk navigate     │\n╰───────────────────────────────────────────────────────╯"
 
-var goldenOverflow = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                           \U0010f077                           │\n│          msg b                                        │\n│       \uf00c  ████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  20%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│          msg c                                        │\n│    ➜  \uf00c  ███████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  30%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│          msg d                                        │\n│       \uf00c  ███████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  40%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│                           \U0010f078                           │\n│  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss · ↑↓/jk navigate     │\n╰───────────────────────────────────────────────────────╯"
+var goldenOverflow = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                           \U0010f077                           │\n│        msg b                                          │\n│     \uf00c  ████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  20%  │\n│        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│        msg c                                          │\n│  ➜  \uf00c  ████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  30%  │\n│        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│        msg d                                          │\n│     \uf00c  ████████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  40%  │\n│        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│                           \U0010f078                           │\n│  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss · ↑↓/jk navigate     │\n╰───────────────────────────────────────────────────────╯"
 
 // goldenEmpty is the persistent empty state (spec §6 rev): the frame stays
 // up with a single centered muted "No task running" line and a dismiss-only
 // footer — no auto-close, no `empty` wire action.
 var goldenEmpty = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                    No task running                    │\n│  \U000f12b7 dismiss                                            │\n╰───────────────────────────────────────────────────────╯"
+
+// capColumn returns the display column (not byte offset) of a bar row's cap
+// glyph — barCapRight, or barCapLeft for a 0%/indeterminate row that has no
+// right cap — the column every bar in a shared-width frame must agree on
+// (the user's bar-width contract point 2, cap-column alignment).
+func capColumn(row string) int {
+	idx := strings.IndexRune(row, barCapRight)
+	if idx < 0 {
+		idx = strings.IndexRune(row, barCapLeft)
+	}
+	if idx < 0 {
+		return -1
+	}
+	return displaywidth.String(row[:idx])
+}
+
+// barCapColumns returns the display column of every bar row's cap glyph
+// (right cap, or left cap for a 0%/indeterminate row) across a full-frame
+// render — one entry per rendered job. Used to assert the user's bar-width
+// contract point 2 at the whole-frame level: every bar in the frame shares
+// one width, so every cap lands in the same column.
+func barCapColumns(plain string) []int {
+	var cols []int
+	for _, line := range strings.Split(plain, "\n") {
+		if col := capColumn(line); col >= 0 {
+			cols = append(cols, col)
+		}
+	}
+	return cols
+}
+
+// assertCapColumnsAligned fails unless every bar row's cap glyph lands in
+// the same display column (the shared-width contract).
+func assertCapColumnsAligned(t *testing.T, plain string) {
+	t.Helper()
+	cols := barCapColumns(plain)
+	if len(cols) < 2 {
+		t.Fatalf("expected >=2 bar rows to compare, found %d", len(cols))
+	}
+	for _, c := range cols[1:] {
+		if c != cols[0] {
+			t.Fatalf("bar caps not column-aligned across the frame: %v", cols)
+		}
+	}
+}
 
 // rowWidths returns each line's display width (post-ANSI-strip).
 func rowWidths(plain string) []int {
@@ -381,7 +433,7 @@ func assertNoRowExceeds(t *testing.T, plain string, want int) {
 func TestRenderSingleJobNoCursor(t *testing.T) {
 	th := dialog.DefaultTheme()
 	jobsList := []Job{{ID: "a", Title: "Sync repo", Percent: 0.0, Icon: "glyph:tick"}}
-	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver()))
+	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0))
 
 	if plain != goldenSingle {
 		t.Fatalf("single/no-cursor golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenSingle)
@@ -398,7 +450,7 @@ func TestRenderSingleJobNoCursor(t *testing.T) {
 // the retired ~1s completed beat.
 func TestRenderEmptyState(t *testing.T) {
 	th := dialog.DefaultTheme()
-	plain := strip(Render(nil, 0, goldenWidth, th, testResolver()))
+	plain := strip(Render(nil, 0, goldenWidth, th, testResolver(), 0))
 
 	if plain != goldenEmpty {
 		t.Fatalf("empty-state golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenEmpty)
@@ -418,7 +470,7 @@ func TestRenderMultiJobCursor(t *testing.T) {
 		{ID: "a", Title: "Sync repo", Message: "Tick 2 of 5", Percent: 57.2, Icon: "glyph:tick"},
 		{ID: "b", Title: "Warm cache", Message: "Fetching", Percent: 10.0, Icon: "glyph:tick"},
 	}
-	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver()))
+	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0))
 
 	if plain != goldenMulti {
 		t.Fatalf("multi/cursor golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenMulti)
@@ -430,6 +482,10 @@ func TestRenderMultiJobCursor(t *testing.T) {
 		t.Error("no overflow indicators expected when every job fits (maxVisible=3, only 2 jobs)")
 	}
 	assertNoRowExceeds(t, plain, goldenWidth)
+	// The user's bar-width contract point 2: job a's "57.2%" (5-wide) and
+	// job b's "10%" (3-wide) share one bar width, so their caps land in the
+	// same column despite the different percent-text lengths.
+	assertCapColumnsAligned(t, plain)
 }
 
 func TestRenderOverflowBothIndicators(t *testing.T) {
@@ -445,7 +501,7 @@ func TestRenderOverflowBothIndicators(t *testing.T) {
 	// (indices 1..3 = b, c, d), leaving jobs both above (a) and below (e)
 	// the visible window — both overflow indicators must show, and the
 	// window shows exactly 3 entries (I1's spec-mandated count).
-	plain := strip(Render(jobsList, 2, goldenWidth, th, testResolver()))
+	plain := strip(Render(jobsList, 2, goldenWidth, th, testResolver(), 0))
 
 	if plain != goldenOverflow {
 		t.Fatalf("overflow/both-indicators golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenOverflow)
@@ -457,6 +513,44 @@ func TestRenderOverflowBothIndicators(t *testing.T) {
 		t.Error("jobs outside the 3-entry window must not render")
 	}
 	assertNoRowExceeds(t, plain, goldenWidth)
+	assertCapColumnsAligned(t, plain)
+}
+
+// TestRenderBarWidthClamp pins Render's barWidth parameter directly (the
+// user's bar-width contract point 4): Render stays a pure function of its
+// arguments, including the caller-resolved ratchet — it does not compute
+// or persist any ratchet of its own, only clamps c.barW down to barWidth
+// when barWidth is positive and smaller than this render's natural width.
+func TestRenderBarWidthClamp(t *testing.T) {
+	th := dialog.DefaultTheme()
+	jobsList := []Job{
+		{ID: "a", Title: "Sync repo", Percent: 57.2, Icon: "glyph:tick"},
+		{ID: "b", Title: "Warm cache", Percent: 10.0, Icon: "glyph:tick"},
+	}
+	natural := NaturalBarWidth(jobsList, 0, goldenWidth)
+
+	// barWidth=0: no clamp, renders at the natural width.
+	plain0 := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0))
+
+	// A ratchet smaller than natural must narrow the rendered bars.
+	clamp := natural - 5
+	plainClamped := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), clamp))
+	capsClamped := barCapColumns(plainClamped)
+	capsNatural := barCapColumns(plain0)
+	if len(capsClamped) != 2 || len(capsNatural) != 2 {
+		t.Fatalf("expected 2 bar rows in each render, got natural=%v clamped=%v", capsNatural, capsClamped)
+	}
+	if capsClamped[0] != capsNatural[0]-5 {
+		t.Errorf("clamped cap column = %d, want %d (natural - 5)", capsClamped[0], capsNatural[0]-5)
+	}
+	assertCapColumnsAligned(t, plainClamped)
+
+	// A ratchet LARGER than natural must have no effect (Render only ever
+	// narrows, it never widens past the natural geometry).
+	plainWide := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), natural+10))
+	if plainWide != plain0 {
+		t.Error("a ratchet wider than natural must not change the render")
+	}
 }
 
 // TestFooterWidthStress (I3 covering evidence): across a realistic width
@@ -492,7 +586,7 @@ func TestFooterWidthStress(t *testing.T) {
 		for _, w := range widths {
 			for _, cursor := range sc.cursors {
 				t.Run(fmt.Sprintf("%s/width=%d/cursor=%d", sc.name, w, cursor), func(t *testing.T) {
-					plain := strip(Render(sc.jobs, cursor, w, th, testResolver()))
+					plain := strip(Render(sc.jobs, cursor, w, th, testResolver(), 0))
 					assertNoRowExceeds(t, plain, w)
 				})
 			}
@@ -510,7 +604,7 @@ func TestRowBudget(t *testing.T) {
 			jobsList = append(jobsList, Job{ID: fmt.Sprintf("j%02d", i), Title: fmt.Sprintf("Job %d", i), Percent: float64(i)})
 		}
 		for cursor := 0; cursor < n; cursor++ {
-			plain := strip(Render(jobsList, cursor, 50, th, testResolver()))
+			plain := strip(Render(jobsList, cursor, 50, th, testResolver(), 0))
 			if h := len(strings.Split(plain, "\n")); h > 17 {
 				t.Fatalf("n=%d cursor=%d: height=%d, want <=17", n, cursor, h)
 			}
@@ -560,7 +654,7 @@ func TestGaugeStyleAppliesOverride(t *testing.T) {
 	wantSGR := fgRGBTriplet("#ffff00")
 
 	innerW := dialog.InnerWidth(50)
-	c := computeCols(innerW, false)
+	c := computeCols(innerW, false, 5) // fieldW=5 ("57.2%")
 	job := Job{Title: "Sync repo", Percent: 57.2, Icon: "glyph:tick"}
 	lines := entryLines(job, false, c, innerW, th, testResolver())
 

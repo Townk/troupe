@@ -57,13 +57,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `jobs`: the live-session layout contract — the gutter is dynamic (single
-  task: border-inset + 2 spaces + icon, no reserved cursor column; ≥2 tasks:
-  2 spaces, `➜`/blank, 2 spaces, icon — the msg row and under-rule indent
-  follow suit), the bar's right cap always sits exactly 2 spaces from the
-  percent text (the bar flexes width to eat any field padding instead of
-  padding the text), percent renders without a decimal when integer-valued
-  and with one decimal otherwise (`57%`/`57.2%`), the footer reorders to
+- `jobs`: the live-session layout contract — the gutter is title-aligned (no
+  margin of its own: single task is border-inset + 2 spaces + icon directly,
+  the same 2 spaces the title's "▓▓▓" sits after; ≥2 tasks add `➜`/blank + 2
+  spaces before the icon — the msg row and under-rule indent still follow
+  the bar's start column), and every bar in a frame now shares ONE width:
+  the percent field is sized by the widest percent text actually rendered
+  that frame (e.g. `57.2%` beats `10%`), so every bar's right cap lands in
+  the same column — narrower percent text simply right-aligns within that
+  shared field, growing its own gap to the cap instead of the bar growing
+  to fill it. That shared width is also a shrink-only ratchet for the life
+  of the process: once a poll's widest percent text narrows the bar, it
+  never grows back on a later poll whose widest text got shorter again (a
+  fresh launch resets it). Percent still renders without a decimal when
+  integer-valued and with one decimal otherwise (`57%`/`57.2%`), the footer
+  still reorders to
   `cancel · logs · dismiss · navigate` (special-meaning hints first,
   `navigate` now the compact `↑↓/jk navigate`) with its width-degrade order
   REVERSED (drop `navigate` first, then `dismiss`; `cancel`/`logs` never

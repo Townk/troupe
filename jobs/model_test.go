@@ -356,6 +356,68 @@ func TestModelSelectMissingIDFallsBackToTop(t *testing.T) {
 	}
 }
 
+// --- bar-width ratchet (the user's bar-width contract point 3): the shared
+// bar width is monotonic non-increasing within one process run — it only
+// ever narrows, even when a later poll's widest percent text would allow
+// the bar to grow back. Two jobs stay live throughout so hasCursor (and so
+// prefixW) never changes; only each poll's widest percent-text width (and,
+// in the resize phase, innerW) drives the natural bar width the ratchet
+// tracks. Each expected width is innerW-prefix-gapW-fieldW, spelled out in
+// its own comment (mirrors entryLines' rowBarW-style derivation comments
+// elsewhere in this package's tests). -----------------------------------
+
+// TestModelBarWidthRatchetShrinkOnly walks the ratchet through widen-back
+// (stays), a real narrow (shrinks), widen-back again (stays), a resize-
+// driven further narrow (shrinks further), and a resize back up (stays) —
+// the full shrink-only contract, not just one direction of it.
+func TestModelBarWidthRatchetShrinkOnly(t *testing.T) {
+	root := t.TempDir()
+	// job a: 100.0% -> "100%" (4-wide). job b: 10.0% -> "10%" (3-wide, never
+	// the widest). Width=50: innerW=44, hasCursor=true (2 jobs) -> prefix=6.
+	writeJobDir(t, root, "a", `{"title":"a"}`, "1 100 working", false)
+	writeJobDir(t, root, "b", `{"title":"b"}`, "1 10 working", false)
+	o := Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50}
+
+	m := newModel(o)
+	if m.barWidthRatchet != 32 { // 44-6-2-4=32
+		t.Fatalf("initial ratchet = %d, want 32 (fieldW=4, \"100%%\")", m.barWidthRatchet)
+	}
+
+	// Widest percent text gets WIDER ("99.9%", 5-wide) -> the natural bar
+	// gets genuinely narrower: the ratchet must shrink to follow it.
+	writeJobDir(t, root, "a", "", "2 99.9 working", false)
+	m2, _ := m.Update(pollTickMsg{})
+	m = m2.(model)
+	if m.barWidthRatchet != 31 { // 44-6-2-5=31
+		t.Fatalf("after widening to 5-wide, ratchet = %d, want 31 (shrink)", m.barWidthRatchet)
+	}
+
+	// Widest percent text narrows back to 4-wide ("100%") -> the natural bar
+	// would be wider again (32), but the ratchet must NOT grow back.
+	writeJobDir(t, root, "a", "", "3 100 working", false)
+	m2, _ = m.Update(pollTickMsg{})
+	m = m2.(model)
+	if m.barWidthRatchet != 31 {
+		t.Fatalf("after narrowing back to 4-wide, ratchet = %d, want 31 (stays — shrink-only)", m.barWidthRatchet)
+	}
+
+	// A resize (still fieldW=4) narrows innerW itself -> a genuinely smaller
+	// natural bar again: the ratchet must shrink further to follow it.
+	m2, _ = m.Update(tea.WindowSizeMsg{Width: 40})
+	m = m2.(model)
+	if m.barWidthRatchet != 22 { // InnerWidth(40)=34: 34-6-2-4=22
+		t.Fatalf("after resizing narrower, ratchet = %d, want 22 (shrink further)", m.barWidthRatchet)
+	}
+
+	// Resizing back wide again would allow a much bigger natural bar, but
+	// the ratchet must still hold at its process-run minimum.
+	m2, _ = m.Update(tea.WindowSizeMsg{Width: 50})
+	m = m2.(model)
+	if m.barWidthRatchet != 22 {
+		t.Fatalf("after resizing back wide, ratchet = %d, want 22 (stays — shrink-only)", m.barWidthRatchet)
+	}
+}
+
 func splitLinesForTest(s string) []string {
 	var lines []string
 	start := 0

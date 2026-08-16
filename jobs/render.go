@@ -54,19 +54,19 @@ const emptyMessage = "No task running"
 // one extra blank row ahead of the footer (Render), which still lands well
 // under the ceiling since it's one row shy of the down-indicator this case
 // doesn't have.
+//
+// There is no left margin of its own here (the retired marginW): the
+// gutter's own "2 spaces" is dialog/frame.go's frameHPad, the same 2 spaces
+// the title's "▓▓▓" sits after — entry rows align with the title inset by
+// starting their gutter at column 0 of the body, not 2 columns further in
+// (the user's bar-width contract, gutter fix).
 const (
-	jobsPadding   = 1
-	jobsInset     = 0
-	marginW       = 2 // left margin before the cursor/icon column
-	gapW          = 2 // gap between gutter columns
-	iconW         = 1
-	cursorColW    = 1
-	percentFieldW = 5 // baseline field width, wide enough for "99.9%" (the
-	// widest of the two formats decision b ever emits: "100%" is 4 cols,
-	// "99.9%" is 5) — used only to size cols.barW's nominal baseline; each
-	// row's actual bar width flexes around its own percent text's length so
-	// the gap before it is always exactly gapW, see entryLines' pctText/barW.
-	maxVisible = 3 // job entries shown at once
+	jobsPadding = 1
+	jobsInset   = 0
+	gapW        = 2 // gap between gutter columns
+	iconW       = 1
+	cursorColW  = 1
+	maxVisible  = 3 // job entries shown at once
 )
 
 // indeterminatePercent is rendered in the percent field when a job's percent
@@ -74,17 +74,28 @@ const (
 // rule but not a glyph for it; this is this widget's rendering choice.
 const indeterminatePercent = "⋯" // ⋯
 
-// cols is the resolved column layout for one job list render: it depends
-// only on whether a cursor column is shown at all (>=2 jobs) and the
-// available inner width.
+// cols is the resolved column layout for one job list render: it depends on
+// whether a cursor column is shown at all (>=2 jobs), the available inner
+// width, and percentFieldW — the shared percent-text field width for THIS
+// render (the user's bar-width contract, shared width: sized by the widest
+// percent text currently rendered, computed by widestPercentField and passed
+// in by the caller so every entry in the frame lands the same barW and its
+// cap in the same column).
 type cols struct {
-	hasCursor bool
-	prefixW   int // columns before the bar starts (== the msg/rule indent)
-	barW      int
+	hasCursor     bool
+	prefixW       int // columns before the bar starts (== the msg/rule indent)
+	barW          int
+	percentFieldW int
 }
 
-func computeCols(innerW int, hasCursor bool) cols {
-	prefix := marginW
+// computeCols resolves the column layout for percentFieldW-wide percent
+// text. There is no left margin: the gutter starts at body column 0 (the
+// same column the title's "▓▓▓" sits at, one frameHPad in from the border —
+// the gutter fix), then (multi-task) the cursor column + its gap, then
+// (always) the icon + its gap, then the bar, then the gap before the percent
+// field.
+func computeCols(innerW int, hasCursor bool, percentFieldW int) cols {
+	prefix := 0
 	if hasCursor {
 		prefix += cursorColW + gapW
 	}
@@ -93,7 +104,22 @@ func computeCols(innerW int, hasCursor bool) cols {
 	if barW < 1 {
 		barW = 1
 	}
-	return cols{hasCursor: hasCursor, prefixW: prefix, barW: barW}
+	return cols{hasCursor: hasCursor, prefixW: prefix, barW: barW, percentFieldW: percentFieldW}
+}
+
+// widestPercentField returns the display width of the widest formatted
+// percent text among jobsList[start:end) — the entries actually rendered in
+// this frame (the user's bar-width contract, point 2: "the percent column is
+// sized by the WIDEST percent text currently rendered"). Returns 0 for an
+// empty slice (callers only reach here with a non-empty visible window).
+func widestPercentField(jobsList []Job, start, end int) int {
+	w := 0
+	for i := start; i < end; i++ {
+		if fw := displaywidth.String(formatPercent(jobsList[i].Percent)); fw > w {
+			w = fw
+		}
+	}
+	return w
 }
 
 // seg renders one span with the theme foreground fg on the frame's Mantle
@@ -187,22 +213,21 @@ func entryLines(j Job, isHL bool, c cols, innerW int, t dialog.Theme, resolver I
 	avail := innerW - c.prefixW
 	msgRow := indent + seg(t.Text, truncateToWidth(msg, avail))
 
-	// Row 2: cursor · icon · bar · percent. The bar's right cap must sit
-	// exactly gapW columns from the percent text always: c.barW is the
-	// nominal baseline (sized for percentFieldW, the widest percent text),
-	// and this row's actual bar width grows by however much shorter than
-	// that this particular percent text is — so the fixed gapW gap lands on
-	// the text itself, not on a padded field boundary, while the text's
-	// right edge still lines up at the same column every row (i.e. still
-	// effectively right-aligned to percentFieldW).
+	// Row 2: cursor · icon · bar · percent. c.barW is the ONE shared bar
+	// width for every entry in this frame (the user's bar-width contract,
+	// point 2) — no more per-row flex — so every bar's right cap lands in
+	// the same column. Percent text right-aligns within the shared
+	// c.percentFieldW field: the widest text sits flush against the fixed
+	// gapW gap after the cap; narrower text's gap to the cap grows instead
+	// (that's the field's leading padding), which is the contract's
+	// intended trade — cap-column alignment holds, not the gap.
 	pctText := formatPercent(j.Percent)
-	barW := c.barW + percentFieldW - displaywidth.String(pctText)
-	if barW < 1 {
-		barW = 1
+	pctPad := c.percentFieldW - displaywidth.String(pctText)
+	if pctPad < 0 {
+		pctPad = 0
 	}
 
 	var b strings.Builder
-	b.WriteString(seg(t.Text, strings.Repeat(" ", marginW)))
 	if c.hasCursor {
 		if isHL {
 			b.WriteString(seg(t.Accent, string(cursorGlyph)))
@@ -213,17 +238,17 @@ func entryLines(j Job, isHL bool, c cols, innerW int, t dialog.Theme, resolver I
 	}
 	b.WriteString(seg(t.Text, string(resolver.Resolve(j.Icon))))
 	b.WriteString(seg(t.Text, strings.Repeat(" ", gapW)))
-	b.WriteString(renderBar(j.Percent, barW, t))
+	b.WriteString(renderBar(j.Percent, c.barW, t))
 	b.WriteString(seg(t.Text, strings.Repeat(" ", gapW)))
-	b.WriteString(seg(t.Text, pctText))
+	b.WriteString(seg(t.Text, strings.Repeat(" ", pctPad)+pctText))
 
 	// Row 3: the bar's own bottom frame edge — exactly this row's bar
 	// columns (same width and left offset as row 2's bar segment, in the
 	// gauge hue), not the full content width; it must not reach under the
 	// percent field (F1: this is the bar's frame, not a screen divider).
 	var ruleRow string
-	if barW > 0 {
-		ruleRow = indent + gaugeStyle(t).Render(strings.Repeat(string(barBaseGlyph), barW))
+	if c.barW > 0 {
+		ruleRow = indent + gaugeStyle(t).Render(strings.Repeat(string(barBaseGlyph), c.barW))
 	} else {
 		ruleRow = strings.TrimRight(indent, " ")
 	}
@@ -370,6 +395,36 @@ func footer(t dialog.Theme, hasCursor, withActions bool, innerW int) string {
 	return strings.Join(rendered, word.Render(hintSep))
 }
 
+// resolveCols computes one render's window and column layout: the visible
+// slice [start,end), whether the overflow indicators show, and the cols
+// (hasCursor, prefixW, and the natural — unratcheted — barW sized by the
+// widest percent text among the entries actually visible in that window,
+// the user's bar-width contract point 2). Shared by Render and
+// NaturalBarWidth so the model's ratchet input and the real render always
+// agree on what "natural" means. Callers must have already handled the
+// empty-jobsList case.
+func resolveCols(jobsList []Job, cursor, innerW int) (c cols, start, end int, showUp, showDown bool) {
+	hasCursor := len(jobsList) >= 2
+	start, end, showUp, showDown = windowBounds(len(jobsList), cursor, maxVisible)
+	fieldW := widestPercentField(jobsList, start, end)
+	c = computeCols(innerW, hasCursor, fieldW)
+	return c, start, end, showUp, showDown
+}
+
+// NaturalBarWidth returns the bar width Render would use for this state
+// before any shrink-only ratchet clamp (the user's bar-width contract point
+// 3/4): the model calls this each render to feed its ratchet — comparing it
+// against the minimum width seen so far — while Render itself stays a pure
+// function of its arguments, including the already-resolved ratchet value.
+// Returns 0 for an empty jobsList (the empty state has no bars).
+func NaturalBarWidth(jobsList []Job, cursor, width int) int {
+	if len(jobsList) == 0 {
+		return 0
+	}
+	c, _, _, _, _ := resolveCols(jobsList, cursor, dialog.InnerWidth(width))
+	return c.barW
+}
+
 // Render draws the full dashboard: frame chrome (via dialog.RenderFrame, the
 // same chrome/background-bleed discipline every ask dialog uses) around the
 // centered scroll window of job entries, cursor shown only with >=2 jobs. An
@@ -377,7 +432,13 @@ func footer(t dialog.Theme, hasCursor, withActions bool, innerW int) string {
 // a single centered muted emptyMessage line and a dismiss-only footer — no
 // auto-close, the caller keeps polling. width is the total pane width
 // (border + padding included, like every other troupe widget's --width).
-func Render(jobsList []Job, cursor, width int, t dialog.Theme, resolver IconResolver) string {
+// barWidth is the model's shrink-only ratchet (0 means "no clamp yet" —
+// every inline caller and Measure's first render): when positive and
+// smaller than this render's natural bar width, it clamps c.barW down to
+// barWidth so bars never grow back within one process's run (contract point
+// 3); Render itself does not decide the ratchet, only applies it, keeping
+// it a pure function of its arguments (contract point 4).
+func Render(jobsList []Job, cursor, width int, t dialog.Theme, resolver IconResolver, barWidth int) string {
 	innerW := dialog.InnerWidth(width)
 
 	if len(jobsList) == 0 {
@@ -386,17 +447,17 @@ func Render(jobsList []Job, cursor, width int, t dialog.Theme, resolver IconReso
 		return dialog.RenderFrame(t, "default", Title, []string{body}, hint, width, jobsPadding, jobsInset)
 	}
 
-	hasCursor := len(jobsList) >= 2
-	c := computeCols(innerW, hasCursor)
-
-	start, end, showUp, showDown := windowBounds(len(jobsList), cursor, maxVisible)
+	c, start, end, showUp, showDown := resolveCols(jobsList, cursor, innerW)
+	if barWidth > 0 && barWidth < c.barW {
+		c.barW = barWidth
+	}
 
 	var rows []string
 	if showUp {
 		rows = append(rows, centerText(string(overflowUp), innerW, t))
 	}
 	for i := start; i < end; i++ {
-		isHL := hasCursor && i == cursor
+		isHL := c.hasCursor && i == cursor
 		lines := entryLines(jobsList[i], isHL, c, innerW, t, resolver)
 		rows = append(rows, lines[0], lines[1], lines[2])
 	}
@@ -412,6 +473,6 @@ func Render(jobsList []Job, cursor, width int, t dialog.Theme, resolver IconReso
 	}
 
 	body := strings.Join(rows, "\n")
-	hint := footer(t, hasCursor, true, innerW)
+	hint := footer(t, c.hasCursor, true, innerW)
 	return dialog.RenderFrame(t, "default", Title, []string{body}, hint, width, jobsPadding, jobsInset)
 }
