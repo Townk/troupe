@@ -57,3 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default width is now `dialog.FloatWidthDefault` (57), and the footer
   itself degrades right-to-left (dropping `logs`, then `cancel`; `dismiss`
   never drops) whenever it still wouldn't fit a narrower `--width`.
+- The top-level usage banner and man page's NAME line listed the widgets as
+  `(confirm/line/text/choose/form)`, omitting `jobs`; the cross-cutting flag
+  line also claimed every subcommand accepts `--title/--padding/--inset`,
+  which `jobs` doesn't. Both now match `troupe jobs -h`/the man page's FLAGS
+  section: the tagline lists `jobs`, and the cross-cutting line calls out
+  the `jobs` exception.

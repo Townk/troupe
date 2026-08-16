@@ -74,7 +74,7 @@ func Man() string {
 	fmt.Fprintf(&b, ".TH TROUPE 1 \"%s\" \"troupe\" \"User Commands\"\n", manDate)
 
 	b.WriteString(".SH NAME\n")
-	b.WriteString(EscapeInline("troupe - themed terminal dialogs for scripts (confirm/line/text/choose/form)") + "\n")
+	b.WriteString(EscapeInline("troupe - themed terminal widgets for scripts (confirm/line/text/choose/form/jobs)") + "\n")
 
 	b.WriteString(".SH SYNOPSIS\n")
 	b.WriteString(`\fBtroupe\fR \fICOMMAND\fR [\fIARGS\fR ...] [\fIFLAGS\fR ...]` + "\n")

@@ -149,7 +149,7 @@ func CrossCuttingFlags() []FlagSpec {
 
 // usage writes the top-level help to w.
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "troupe — themed terminal dialogs for scripts (confirm/line/text/choose/form)")
+	fmt.Fprintln(w, "troupe — themed terminal widgets for scripts (confirm/line/text/choose/form/jobs)")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Usage:")
 	fmt.Fprintln(w, "  troupe <command> [args] [flags]")
@@ -163,9 +163,10 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Exit codes: 0 submit/affirmative · 1 confirm-negative · 130 cancel · 2 usage error")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Every subcommand also accepts --title/--width/--padding/--inset/--measure and the")
-	fmt.Fprintln(w, "--theme-* flags (each with a TROUPE_<FLAG> environment fallback, then ASK_<FLAG>;")
-	fmt.Fprintln(w, "flag > env > default).")
+	fmt.Fprintln(w, "Every subcommand except jobs also accepts --title/--padding/--inset (jobs has none;")
+	fmt.Fprintln(w, "see 'troupe jobs -h' for its own --width/--measure). Every subcommand accepts")
+	fmt.Fprintln(w, "--width/--measure and the --theme-* flags (each with a TROUPE_<FLAG> environment")
+	fmt.Fprintln(w, "fallback, then ASK_<FLAG>; flag > env > default).")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Run 'troupe <command> -h' for a command's flags, or 'troupe --version'.")
 }
