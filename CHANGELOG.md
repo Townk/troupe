@@ -167,3 +167,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   silently fell into the 0% branch and rendered with no right cap at all.
   It now switches on `pct<=0`, so any `pct>0` always gets its right cap,
   even at zero fill.
+- `jobs`: `formatPercent` could render a decimal at 100% (e.g. `100.0%`) for
+  fractional input that rounds up to 100 — wider than any other percent
+  text the shared bar's ratchet was sized against. Any `pct>=100` now
+  clamps to a plain `100%`, no decimal, so `99.9%` (5 cells) is the widest
+  possible percent text and a task crossing into 100 never widens the
+  shared bars or trips a false ratchet shrink.

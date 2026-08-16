@@ -190,10 +190,17 @@ func renderBar(pct float64, barW int, t dialog.Theme) string {
 // formatPercent renders the percent field's text (unpadded), decision b:
 // integer-valued percents render with no decimal ("57%"), fractional
 // percents render one decimal ("57.2%"); negative pct is the indeterminate
-// glyph.
+// glyph. pct>=100 always clamps to "100%" with no decimal, regardless of
+// fractional input (e.g. 100.04 or 105 both render "100%") — 100% never
+// carries a decimal. This also makes "99.9%" (5 cells) the widest possible
+// percent text: a task crossing from 99.9 into 100 shrinks, never grows,
+// the rendered field.
 func formatPercent(pct float64) string {
 	if pct < 0 {
 		return indeterminatePercent
+	}
+	if pct >= 100 {
+		return "100%"
 	}
 	if pct == math.Trunc(pct) {
 		return fmt.Sprintf("%.0f%%", pct)

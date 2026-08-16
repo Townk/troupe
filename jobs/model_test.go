@@ -464,6 +464,48 @@ func TestModelBarWidthRatchetShrinkOnly(t *testing.T) {
 	}
 }
 
+// TestModelBarWidthRatchetCrossingInto100DoesNotShrink pins the 100%-never-
+// carries-a-decimal fix (formatPercent) against the ratchet: once a job's
+// fractional percent has established the widest possible field ("99.9%",
+// 5-wide), that same job crossing into (and past) 100 must render as the
+// clean, 4-wide "100%" — never a 6-wide "100.0%" — so the ratchet holds at
+// its already-shrunk width instead of shrinking further to make room for a
+// decimal that should never appear at 100%.
+func TestModelBarWidthRatchetCrossingInto100DoesNotShrink(t *testing.T) {
+	root := t.TempDir()
+	// job a: 99.9% -> "99.9%" (5-wide, the widest field). job b: 10.0% ->
+	// "10%" (3-wide, never the widest). Width=50: innerW=44, hasCursor=true
+	// (2 jobs) -> prefix=6.
+	writeJobDir(t, root, "a", `{"title":"a"}`, "1 99.9 working", false)
+	writeJobDir(t, root, "b", `{"title":"b"}`, "1 10 working", false)
+	o := Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50}
+
+	m := newModel(o)
+	if m.barWidthRatchet != 31 { // 44-6-2-5=31
+		t.Fatalf("initial ratchet = %d, want 31 (fieldW=5, \"99.9%%\")", m.barWidthRatchet)
+	}
+
+	// The fractional task crosses into 100: formatPercent must clamp to the
+	// clean 4-wide "100%", not a 6-wide "100.0%". The ratchet must NOT
+	// shrink further (fieldW=5 still wins, from what would otherwise be an
+	// improper decimal at 100% widening the field past its established
+	// widest text).
+	writeJobDir(t, root, "a", "", "2 100 working", false)
+	m2, _ := m.Update(pollTickMsg{})
+	m = m2.(model)
+	if m.barWidthRatchet != 31 {
+		t.Fatalf("after crossing into 100, ratchet = %d, want 31 (stays — no false 100.0%% decimal)", m.barWidthRatchet)
+	}
+
+	// Overshoot past 100 must also clamp, not widen anything.
+	writeJobDir(t, root, "a", "", "3 105 working", false)
+	m2, _ = m.Update(pollTickMsg{})
+	m = m2.(model)
+	if m.barWidthRatchet != 31 {
+		t.Fatalf("after overshooting to 105, ratchet = %d, want 31 (clamped to \"100%%\", stays)", m.barWidthRatchet)
+	}
+}
+
 // TestModelFreshTaskKeepsRightCapAcrossEarlyStates is the live-observed bug's
 // regression, walked through the model's real shrink-only ratchet (8fc7a86)
 // exactly as a single fresh task would: no sidecar yet (indeterminate) ->

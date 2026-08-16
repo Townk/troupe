@@ -136,7 +136,9 @@ func TestRenderBarRightCapPresentAcrossEveryState(t *testing.T) {
 }
 
 // TestFormatPercent pins decision b: integer-valued percents render with no
-// decimal, fractional percents render one decimal.
+// decimal, fractional percents render one decimal. pct>=100 always clamps to
+// "100%" with no decimal, regardless of fractional input — 100% never
+// carries a decimal, and "99.9%" (5 cells) is the widest text below it.
 func TestFormatPercent(t *testing.T) {
 	tests := []struct {
 		pct  float64
@@ -145,8 +147,10 @@ func TestFormatPercent(t *testing.T) {
 		{0.0, "0%"},
 		{57.2, "57.2%"},
 		{10.0, "10%"},
-		{100.0, "100%"},
 		{99.9, "99.9%"},
+		{100.0, "100%"},
+		{100, "100%"},
+		{105.0, "100%"}, // clamped: overshoot still renders "100%"
 		{-1, indeterminatePercent},
 	}
 	for _, tt := range tests {
