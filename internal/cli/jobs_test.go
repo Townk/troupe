@@ -73,6 +73,29 @@ func TestJobsResizeFlagsMapping(t *testing.T) {
 	}
 }
 
+// TestJobsNoFrameFlagMapping: --no-frame reaches jobs.Options.Frameless, and
+// its absence defaults to false (framed, the pre-existing behavior every
+// other host still relies on).
+func TestJobsNoFrameFlagMapping(t *testing.T) {
+	got := stubJobsWidget(t, jobs.Outcome{}, nil)
+	if code, _, _ := runTroupe("jobs", "--no-frame"); code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if !got.Frameless {
+		t.Error("--no-frame must map to Options.Frameless = true")
+	}
+}
+
+func TestJobsNoFrameDefaultsToFramed(t *testing.T) {
+	got := stubJobsWidget(t, jobs.Outcome{}, nil)
+	if code, _, _ := runTroupe("jobs"); code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if got.Frameless {
+		t.Error("default Frameless must be false (framed)")
+	}
+}
+
 func TestJobsResizeFlagsDefaultToNever(t *testing.T) {
 	got := stubJobsWidget(t, jobs.Outcome{}, nil)
 	if code, _, _ := runTroupe("jobs"); code != exitOK {
@@ -348,7 +371,7 @@ func TestJobsThemeGaugeEnvReachesRenderer(t *testing.T) {
 	}
 
 	jobsList := []jobs.Job{{ID: "a", Title: "Sync repo", Percent: 57.2, Icon: "glyph:tick"}}
-	rendered := jobs.Render(jobsList, 0, dialog.FloatWidthDefault, got.Theme, jobs.NewStaticResolver(nil), 0)
+	rendered := jobs.Render(jobsList, 0, dialog.FloatWidthDefault, got.Theme, jobs.NewStaticResolver(nil), 0, false)
 	// The RGB triplet, not the full "\x1b[38;2;R;G;Bm" sequence: gaugeStyle
 	// also carries a Background (Mantle bleed-guard), so fg+bg combine into
 	// one SGR whose fg segment continues into "48;2;..." rather than ending

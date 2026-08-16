@@ -224,6 +224,30 @@ func TestMeasureMatchesRenderedHeight(t *testing.T) {
 	}
 }
 
+// TestMeasureFramelessReturnsFramelessHeight: --measure under --no-frame
+// (Options.Frameless) must measure the FRAMELESS render, not the framed one
+// — Measure is newModel(o).height(), and height() renders via m.render(),
+// which must thread opts.Frameless through to jobs.Render exactly like a
+// live run does. Same job/width, only Frameless flips: the frameless
+// measurement must match the frameless render's own line count directly
+// (not assumed via a fixed offset — model.go's height() and Render's
+// frameless output must actually agree end to end).
+func TestMeasureFramelessReturnsFramelessHeight(t *testing.T) {
+	o := testOpts(t, "a", "b")
+	o.Frameless = true
+
+	got := Measure(o)
+	want := len(splitLinesForTest(newModel(o).render()))
+	if got != want {
+		t.Errorf("Measure(Frameless=true) = %d, want %d (the frameless render's own line count)", got, want)
+	}
+
+	framedHeight := Measure(testOpts(t, "a", "b"))
+	if got != framedHeight-2 {
+		t.Errorf("Measure(Frameless=true) = %d, want %d (framed height %d minus the 2 border rows)", got, framedHeight-2, framedHeight)
+	}
+}
+
 // --- resize wire (spec §6: --launched-height / --select) -----------------
 
 // TestModelResizeAbsentLaunchedHeightNeverFires: LaunchedHeight's zero

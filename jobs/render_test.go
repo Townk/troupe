@@ -425,6 +425,15 @@ var goldenOverflow = "╭──────────────────�
 // footer — no auto-close, no `empty` wire action.
 var goldenEmpty = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                    No task running                    │\n│  \U000f12b7 dismiss                                            │\n╰───────────────────────────────────────────────────────╯"
 
+// goldenFramelessSingle pins the --no-frame render of the exact same job as
+// goldenSingle: no border rows/columns (no "╭│╰" chrome at all — the host's
+// pane border is the frame), but the ▓▓▓ title block, rule, entry, and
+// footer are otherwise unchanged, and the total width is still exactly
+// goldenWidth (57) — --no-frame doesn't subtract 2 for a border that no
+// longer exists, so the bar is 2 columns wider than goldenSingle's to fill
+// the reclaimed space (the frameless width-semantics contract).
+var goldenFramelessSingle = "                                                         \n  ▓▓▓ Task runner                                        \n  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  \n     Sync repo                                           \n  \uf00c  🭽▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  0%  \n     ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔      \n                                                         \n  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss                        "
+
 // capColumn returns the display column (not byte offset) of a bar row's cap
 // glyph — barCapRight, or barCapLeft for a 0%/indeterminate row that has no
 // right cap — the column every bar in a shared-width frame must agree on
@@ -551,7 +560,7 @@ func assertNoRowExceeds(t *testing.T, plain string, want int) {
 func TestRenderSingleJobNoCursor(t *testing.T) {
 	th := dialog.DefaultTheme()
 	jobsList := []Job{{ID: "a", Title: "Sync repo", Percent: 0.0, Icon: "glyph:tick"}}
-	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0))
+	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0, false))
 
 	if plain != goldenSingle {
 		t.Fatalf("single/no-cursor golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenSingle)
@@ -562,13 +571,82 @@ func TestRenderSingleJobNoCursor(t *testing.T) {
 	assertNoRowExceeds(t, plain, goldenWidth)
 }
 
+// TestRenderFramelessSingleJobGolden pins --no-frame's exact byte output for
+// the same job/width as TestRenderSingleJobNoCursor: no "╭│╰" border chrome
+// at all, height 2 shorter (no top/bottom border rows), every row still
+// exactly goldenWidth columns wide (edge-to-edge Mantle fill takes over the
+// 2 columns the border used to occupy — the frameless width-semantics
+// contract: --width is the total content width, no −2 for borders).
+func TestRenderFramelessSingleJobGolden(t *testing.T) {
+	th := dialog.DefaultTheme()
+	jobsList := []Job{{ID: "a", Title: "Sync repo", Percent: 0.0, Icon: "glyph:tick"}}
+	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0, true))
+
+	if plain != goldenFramelessSingle {
+		t.Fatalf("frameless single/no-cursor golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenFramelessSingle)
+	}
+	if n := strings.Count(plain, "\n") + 1; n != 8 {
+		t.Errorf("frameless rendered height = %d, want 8 (the framed golden's 10, minus the 2 border rows)", n)
+	}
+	for _, bad := range []string{"╭", "╮", "╰", "╯", "│"} {
+		if strings.Contains(plain, bad) {
+			t.Errorf("frameless render must carry no border glyphs, found %q", bad)
+		}
+	}
+	assertNoRowExceeds(t, plain, goldenWidth)
+	for i, w := range rowWidths(plain) {
+		if w != goldenWidth {
+			t.Errorf("frameless row %d width=%d, want exactly %d (edge-to-edge background fill)", i, w, goldenWidth)
+		}
+	}
+}
+
+// TestRenderFramelessFramedByteIdentical pins the "no regression to framed
+// mode" half of the --no-frame contract directly: framed calls (frameless=
+// false) are unaffected by the new parameter — same bytes as the pre-
+// --no-frame implementation, across every approved mock scenario the goldens
+// above already pin (this test asserts the parameter plumbing itself didn't
+// silently change framed behavior, on top of those unchanged goldens still
+// passing verbatim).
+func TestRenderFramelessFramedByteIdentical(t *testing.T) {
+	th := dialog.DefaultTheme()
+	single := []Job{{ID: "a", Title: "Sync repo", Percent: 0.0, Icon: "glyph:tick"}}
+	multi := []Job{
+		{ID: "a", Title: "Sync repo", Message: "Tick 2 of 5", Percent: 57.2, Icon: "glyph:tick"},
+		{ID: "b", Title: "Warm cache", Message: "Fetching", Percent: 10.0, Icon: "glyph:tick"},
+	}
+	if got := strip(Render(single, 0, goldenWidth, th, testResolver(), 0, false)); got != goldenSingle {
+		t.Errorf("framed single render changed:\n got:\n%s\n\nwant:\n%s", got, goldenSingle)
+	}
+	if got := strip(Render(multi, 0, goldenWidth, th, testResolver(), 0, false)); got != goldenMulti {
+		t.Errorf("framed multi render changed:\n got:\n%s\n\nwant:\n%s", got, goldenMulti)
+	}
+	if got := strip(Render(nil, 0, goldenWidth, th, testResolver(), 0, false)); got != goldenEmpty {
+		t.Errorf("framed empty-state render changed:\n got:\n%s\n\nwant:\n%s", got, goldenEmpty)
+	}
+}
+
+// TestNaturalBarWidthFramelessWidensBar: the frameless seam
+// (innerWidth/InnerWidthFrameless) must actually be reached by
+// NaturalBarWidth — the model's ratchet input has to agree with what Render
+// will do, or the shrink-only ratchet would clamp against the wrong
+// geometry (2 columns narrower than frameless actually renders).
+func TestNaturalBarWidthFramelessWidensBar(t *testing.T) {
+	jobsList := []Job{{ID: "a", Title: "Sync repo", Percent: 0.0, Icon: "glyph:tick"}}
+	framed := NaturalBarWidth(jobsList, 0, goldenWidth, false)
+	frameless := NaturalBarWidth(jobsList, 0, goldenWidth, true)
+	if want := framed + 2; frameless != want {
+		t.Errorf("NaturalBarWidth(frameless=true) = %d, want %d (framed %d + the 2 border columns reclaimed)", frameless, want, framed)
+	}
+}
+
 // TestRenderEmptyState (spec §6 rev): a nil/empty job list renders the
 // persistent empty state — a single centered muted "No task running" line
 // and a dismiss-only footer, no cursor, no cancel/logs hints — instead of
 // the retired ~1s completed beat.
 func TestRenderEmptyState(t *testing.T) {
 	th := dialog.DefaultTheme()
-	plain := strip(Render(nil, 0, goldenWidth, th, testResolver(), 0))
+	plain := strip(Render(nil, 0, goldenWidth, th, testResolver(), 0, false))
 
 	if plain != goldenEmpty {
 		t.Fatalf("empty-state golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenEmpty)
@@ -588,7 +666,7 @@ func TestRenderMultiJobCursor(t *testing.T) {
 		{ID: "a", Title: "Sync repo", Message: "Tick 2 of 5", Percent: 57.2, Icon: "glyph:tick"},
 		{ID: "b", Title: "Warm cache", Message: "Fetching", Percent: 10.0, Icon: "glyph:tick"},
 	}
-	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0))
+	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0, false))
 
 	if plain != goldenMulti {
 		t.Fatalf("multi/cursor golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenMulti)
@@ -622,7 +700,7 @@ func TestRenderOverflowBothIndicators(t *testing.T) {
 	// (indices 1..3 = b, c, d), leaving jobs both above (a) and below (e)
 	// the visible window — both overflow indicators must show, and the
 	// window shows exactly 3 entries (I1's spec-mandated count).
-	plain := strip(Render(jobsList, 2, goldenWidth, th, testResolver(), 0))
+	plain := strip(Render(jobsList, 2, goldenWidth, th, testResolver(), 0, false))
 
 	if plain != goldenOverflow {
 		t.Fatalf("overflow/both-indicators golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenOverflow)
@@ -655,14 +733,14 @@ func TestRenderBarWidthClamp(t *testing.T) {
 		{ID: "a", Title: "Sync repo", Percent: 57.2, Icon: "glyph:tick"},
 		{ID: "b", Title: "Warm cache", Percent: 10.0, Icon: "glyph:tick"},
 	}
-	natural := NaturalBarWidth(jobsList, 0, goldenWidth)
+	natural := NaturalBarWidth(jobsList, 0, goldenWidth, false)
 
 	// barWidth=0: no clamp, renders at the natural width.
-	plain0 := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0))
+	plain0 := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0, false))
 
 	// A ratchet smaller than natural must narrow the rendered bars.
 	clamp := natural - 5
-	plainClamped := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), clamp))
+	plainClamped := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), clamp, false))
 	capsClamped := barCapColumns(plainClamped)
 	capsNatural := barCapColumns(plain0)
 	if len(capsClamped) != 2 || len(capsNatural) != 2 {
@@ -683,7 +761,7 @@ func TestRenderBarWidthClamp(t *testing.T) {
 
 	// A ratchet LARGER than natural must have no effect (Render only ever
 	// narrows, it never widens past the natural geometry).
-	plainWide := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), natural+10))
+	plainWide := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), natural+10, false))
 	if plainWide != plain0 {
 		t.Error("a ratchet wider than natural must not change the render")
 	}
@@ -722,7 +800,7 @@ func TestFooterWidthStress(t *testing.T) {
 		for _, w := range widths {
 			for _, cursor := range sc.cursors {
 				t.Run(fmt.Sprintf("%s/width=%d/cursor=%d", sc.name, w, cursor), func(t *testing.T) {
-					plain := strip(Render(sc.jobs, cursor, w, th, testResolver(), 0))
+					plain := strip(Render(sc.jobs, cursor, w, th, testResolver(), 0, false))
 					assertNoRowExceeds(t, plain, w)
 				})
 			}
@@ -740,7 +818,7 @@ func TestRowBudget(t *testing.T) {
 			jobsList = append(jobsList, Job{ID: fmt.Sprintf("j%02d", i), Title: fmt.Sprintf("Job %d", i), Percent: float64(i)})
 		}
 		for cursor := 0; cursor < n; cursor++ {
-			plain := strip(Render(jobsList, cursor, 50, th, testResolver(), 0))
+			plain := strip(Render(jobsList, cursor, 50, th, testResolver(), 0, false))
 			if h := len(strings.Split(plain, "\n")); h > 17 {
 				t.Fatalf("n=%d cursor=%d: height=%d, want <=17", n, cursor, h)
 			}

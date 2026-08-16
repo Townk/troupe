@@ -55,7 +55,7 @@ func runJobsCmd(args []string) int {
 
 	var stateRoot, symbolsDB, selectID string
 	var width, launchedHeight int
-	var measure, follow bool
+	var measure, follow, noFrame bool
 	fs.StringVar(&stateRoot, "state-root", defaultJobsStateRoot(), "job-runner state directory (one subdir per job)")
 	fs.StringVar(&symbolsDB, "symbols-db", symbolsDBDefault, "Nerd Font symbols database for glyph:<name> icon resolution (env "+jobsSymbolsDBEnv+")")
 	// Default matches the dialog widgets' own float width (I3 review: at the
@@ -68,6 +68,7 @@ func runJobsCmd(args []string) int {
 	fs.IntVar(&launchedHeight, "launched-height", 0, "full-frame height the popup was launched at; on divergence, quit with the resize action (0/absent: never; ignored with --follow)")
 	fs.StringVar(&selectID, "select", "", "job id to start the cursor on, if still live (resize relaunch cursor preservation)")
 	fs.BoolVar(&follow, "follow", false, "long-lived mode: cancel/logs stream to stdout without quitting (ESC/q exits); ignores --launched-height; honors "+jobsResizeCmdEnv+" (opaque %h/%w resize-hook command, run on a debounced height change)")
+	fs.BoolVar(&noFrame, "no-frame", false, "render without the dashboard's own rounded border — for pane hosts (e.g. a tmux floating pane) whose own chrome already frames the content; --width becomes the exact total content width (no −2 for borders)")
 	_, code, done := parse(fs, args)
 	if done {
 		return code
@@ -81,6 +82,7 @@ func runJobsCmd(args []string) int {
 		LaunchedHeight: launchedHeight,
 		Select:         selectID,
 		Follow:         follow,
+		Frameless:      noFrame,
 	}
 	if follow {
 		// TROUPE_RESIZE_CMD is read at startup, --follow only (spec §6

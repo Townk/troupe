@@ -72,6 +72,15 @@ type Options struct {
 	// Follow run always wires one.
 	OnAction func(Outcome)
 
+	// Frameless renders the dashboard without its own rounded outer border
+	// (jobs.Render's frameless param) — for pane hosts (e.g. a tmux floating
+	// pane) whose own chrome already frames the content, so troupe's border
+	// would double up with the host's. Title block, rule, entries, footer,
+	// and the edge-to-edge Mantle background fill are unchanged; only the
+	// border rows/columns are dropped, and --width becomes the exact total
+	// content width (no −2 for borders).
+	Frameless bool
+
 	// ResizeCmd is the TROUPE_RESIZE_CMD hook template (spec §6 Follow): an
 	// opaque shell command with %h/%w placeholders, substituted with the
 	// new full-frame height and Width and run via `sh -c` on a debounce-
@@ -160,7 +169,7 @@ type model struct {
 // mutation must happen here, in Update, not there (contract point 4: render
 // stays pure, the model owns the ratchet).
 func (m *model) applyBarWidthRatchet() {
-	natural := NaturalBarWidth(m.jobsList, m.cursor, m.opts.Width)
+	natural := NaturalBarWidth(m.jobsList, m.cursor, m.opts.Width, m.opts.Frameless)
 	if natural <= 0 {
 		return
 	}
@@ -338,7 +347,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) render() string {
-	return Render(m.jobsList, m.cursor, m.opts.Width, m.opts.Theme, m.opts.Resolver, m.barWidthRatchet)
+	return Render(m.jobsList, m.cursor, m.opts.Width, m.opts.Theme, m.opts.Resolver, m.barWidthRatchet, m.opts.Frameless)
 }
 
 func (m model) View() tea.View {

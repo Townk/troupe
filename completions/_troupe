@@ -168,6 +168,7 @@ _troupe_cmd_jobs() {
     '--launched-height[full-frame height the popup was launched at; on divergence, quit with the resize action (0/absent\: never; ignored with --follow)]:n:' \
     '--select[job id to start the cursor on, if still live (resize relaunch cursor preservation)]:id:' \
     '--follow[long-lived mode\: cancel/logs stream to stdout without quitting (ESC/q exits); ignores --launched-height; honors TROUPE_RESIZE_CMD (opaque %h/%w resize-hook command, run on a debounced height change)]' \
+    '--no-frame[render without the dashboard'\''s own rounded border — for pane hosts (e.g. a tmux floating pane) whose own chrome already frames the content; --width becomes the exact total content width (no −2 for borders)]' \
     '--theme-accent[title accent color (hex) (env TROUPE_THEME_ACCENT, falls back to ASK_THEME_ACCENT)]:hex:' \
     '--theme-border[default border/focus color (hex) (env TROUPE_THEME_BORDER, falls back to ASK_THEME_BORDER)]:hex:' \
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \

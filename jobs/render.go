@@ -438,13 +438,26 @@ func resolveCols(jobsList []Job, cursor, innerW int) (c cols, start, end int, sh
 // 3/4): the model calls this each render to feed its ratchet — comparing it
 // against the minimum width seen so far — while Render itself stays a pure
 // function of its arguments, including the already-resolved ratchet value.
-// Returns 0 for an empty jobsList (the empty state has no bars).
-func NaturalBarWidth(jobsList []Job, cursor, width int) int {
+// Returns 0 for an empty jobsList (the empty state has no bars). frameless
+// must match the value the corresponding Render call will use — the two
+// disagree on what "innerW" means (frameless has no border to subtract), so
+// a mismatch here would ratchet against the wrong geometry.
+func NaturalBarWidth(jobsList []Job, cursor, width int, frameless bool) int {
 	if len(jobsList) == 0 {
 		return 0
 	}
-	c, _, _, _, _ := resolveCols(jobsList, cursor, dialog.InnerWidth(width))
+	c, _, _, _, _ := resolveCols(jobsList, cursor, innerWidth(width, frameless))
 	return c.barW
+}
+
+// innerWidth resolves the content width for width under either chrome mode —
+// the single seam Render/NaturalBarWidth both go through so they can never
+// disagree on what "inner" means for a given frameless value.
+func innerWidth(width int, frameless bool) int {
+	if frameless {
+		return dialog.InnerWidthFrameless(width)
+	}
+	return dialog.InnerWidth(width)
 }
 
 // Render draws the full dashboard: frame chrome (via dialog.RenderFrame, the
@@ -459,14 +472,23 @@ func NaturalBarWidth(jobsList []Job, cursor, width int) int {
 // smaller than this render's natural bar width, it clamps c.barW down to
 // barWidth so bars never grow back within one process's run (contract point
 // 3); Render itself does not decide the ratchet, only applies it, keeping
-// it a pure function of its arguments (contract point 4).
-func Render(jobsList []Job, cursor, width int, t dialog.Theme, resolver IconResolver, barWidth int) string {
-	innerW := dialog.InnerWidth(width)
+// it a pure function of its arguments (contract point 4). frameless renders
+// without the rounded outer border for pane hosts whose own chrome frames
+// the content (e.g. a tmux floating pane) — the border rows/columns are
+// dropped, width becomes the exact total content width (no −2 for borders),
+// but the title block, rule, entries, footer, and edge-to-edge Mantle
+// background fill are unchanged (dialog.RenderFrameless).
+func Render(jobsList []Job, cursor, width int, t dialog.Theme, resolver IconResolver, barWidth int, frameless bool) string {
+	innerW := innerWidth(width, frameless)
+	renderChrome := dialog.RenderFrame
+	if frameless {
+		renderChrome = dialog.RenderFrameless
+	}
 
 	if len(jobsList) == 0 {
 		body := centerText(emptyMessage, innerW, t)
 		hint := footer(t, false, false, innerW)
-		return dialog.RenderFrame(t, "default", Title, []string{body}, hint, width, jobsPadding, jobsInset)
+		return renderChrome(t, "default", Title, []string{body}, hint, width, jobsPadding, jobsInset)
 	}
 
 	c, start, end, showUp, showDown := resolveCols(jobsList, cursor, innerW)
@@ -496,5 +518,5 @@ func Render(jobsList []Job, cursor, width int, t dialog.Theme, resolver IconReso
 
 	body := strings.Join(rows, "\n")
 	hint := footer(t, c.hasCursor, true, innerW)
-	return dialog.RenderFrame(t, "default", Title, []string{body}, hint, width, jobsPadding, jobsInset)
+	return renderChrome(t, "default", Title, []string{body}, hint, width, jobsPadding, jobsInset)
 }

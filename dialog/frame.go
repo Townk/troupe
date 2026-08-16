@@ -54,6 +54,70 @@ func renderFrame(t Theme, variant, title string, body []string, hint string, wid
 		Render(strings.Join(rows, "\n"))
 }
 
+// renderFrameless composes the same title/rule/body/hint content as
+// renderFrame, with the same background-bleed discipline (padding still
+// carries the Mantle fill so it paints edge-to-edge), but omits the outer
+// rounded border entirely — for pane hosts (e.g. a tmux floating pane) whose
+// own chrome already frames the content, so troupe's border would double up
+// with the host's. Because there is no border, width is the exact total
+// content width: only the horizontal padding is subtracted, not frameBorder
+// (contrast renderFrame's innerW, which subtracts both).
+func renderFrameless(t Theme, variant, title string, body []string, hint string, width, padding, inset int) string {
+	innerW := width - 2*frameHPad
+	if innerW < 1 {
+		innerW = 1
+	}
+	titleStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(t.titleColor(variant)))
+	ruleStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(t.Rule))
+
+	var rows []string
+	if title != "" {
+		rows = append(rows,
+			titleStyle.Render("▓▓▓ "+title),
+			ruleStyle.Render(strings.Repeat("━", innerW)),
+		)
+		rows = appendBlanks(rows, inset)
+	}
+	for i, sec := range body {
+		if i > 0 {
+			rows = appendBlanks(rows, inset)
+		}
+		rows = append(rows, sec)
+	}
+	rows = appendBlanks(rows, inset)
+	rows = append(rows, hint)
+
+	return lipgloss.NewStyle().
+		Background(lipgloss.Color(theme.Mantle)).
+		// Top padding only, same as renderFrame: the hint sits directly on
+		// the pane's last content row (no trailing blank line), and no
+		// border chrome for the host's own pane border to double up with.
+		Padding(padding, frameHPad, 0, frameHPad).
+		Render(strings.Join(rows, "\n"))
+}
+
+// RenderFrameless composes the same host-chrome-free content renderFrameless
+// does, exported so jobs (the pane-hosted dashboard) can reuse it instead of
+// duplicating the title/rule/body/hint composition and background-bleed
+// discipline.
+func RenderFrameless(t Theme, variant, title string, body []string, hint string, width, padding, inset int) string {
+	return renderFrameless(t, variant, title, body, hint, width, padding, inset)
+}
+
+// InnerWidthFrameless returns the content width available for a frameless
+// pane render of the given total width — width minus only the horizontal
+// padding (no border subtraction, unlike InnerWidth), mirroring
+// renderFrameless's own accounting so callers (jobs' NaturalBarWidth/Measure
+// paths) size content identically to what RenderFrameless will actually
+// produce.
+func InnerWidthFrameless(width int) int {
+	w := width - 2*frameHPad
+	if w < 1 {
+		w = 1
+	}
+	return w
+}
+
 // AskInnerWidth returns the ask dialog's inner content width — the fixed
 // float width minus the outer border and both horizontal paddings — so
 // callers (e.g. the confirm gate's variable list) can wrap text to the exact

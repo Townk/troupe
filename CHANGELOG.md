@@ -68,6 +68,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and with failures ignored — the mux-agnostic hook a tmux floating pane
   uses to `resize-pane` itself live, zero relaunch. The one-shot (popup)
   host is unaffected: it keeps the resize wire, and never reads the env var.
+- `jobs`: `--no-frame` renders the dashboard without its own rounded outer
+  border, for pane hosts (e.g. a tmux floating pane) whose own chrome
+  already frames the content — the title block, rule, entries, footer, and
+  edge-to-edge Mantle background fill are unchanged (`dialog.RenderFrameless`
+  is the new export), only the border rows/columns are dropped. `--width`
+  under `--no-frame` is the exact total content width (no −2 for a border
+  that no longer exists); `--measure` reports the frameless height.
 
 ### Changed
 

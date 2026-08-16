@@ -118,6 +118,7 @@ var Commands = []Command{
 			{Name: "launched-height", Arg: "<n>", Summary: "full-frame height the popup was launched at; on divergence, quit with the resize action (0/absent: never; ignored with --follow)"},
 			{Name: "select", Arg: "<id>", Summary: "job id to start the cursor on, if still live (resize relaunch cursor preservation)"},
 			{Name: "follow", Summary: "long-lived mode: cancel/logs stream to stdout without quitting (ESC/q exits); ignores --launched-height; honors TROUPE_RESIZE_CMD (opaque %h/%w resize-hook command, run on a debounced height change)"},
+			{Name: "no-frame", Summary: "render without the dashboard's own rounded border — for pane hosts (e.g. a tmux floating pane) whose own chrome already frames the content; --width becomes the exact total content width (no −2 for borders)"},
 		},
 		CrossCutting: []FlagSpec{},
 	},
