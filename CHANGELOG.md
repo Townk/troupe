@@ -113,6 +113,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   poll renders live again. This retires spec §6's ~1s "completed beat" and
   its `empty` wire action — the action wire is now exactly `cancel\t<id>`
   / `logs\t<id>` / nothing (dismiss).
+- `jobs`: percent text now right-anchors so its right edge always sits
+  exactly 2 columns from the dialog border, softening 8fc7a86's exactly-2
+  cap-gap rule — the bar's cap column stays shared and shrink-only
+  ratcheted as before, but the gap between the cap and the percent text now
+  varies (with the text's own width, and with how far the ratchet has
+  clamped the bar) instead of being fixed, so the text itself never drifts
+  off the border regardless of how narrow the shared bar has shrunk.
 
 ### Fixed
 
@@ -145,3 +152,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   segment), painted in the gauge hue rather than Muted. The bar's fill,
   baseline, both caps, and this bottom edge now all share one gauge style
   (`--theme-gauge`), instead of the previous fill/baseline+caps color split.
+- `jobs`: a task's right cap (`🭾`) could go missing the instant it left
+  indeterminate/0% — `renderBar` decided the 0%-left-cap-only case by the
+  ROUNDED filled-cell count (`filled<=0`) rather than by `pct` itself, so a
+  genuinely nonzero percent (e.g. a just-started task's `0.4%`) that still
+  rounded down to 0 filled cells on a narrow-enough shared/ratcheted bar
+  silently fell into the 0% branch and rendered with no right cap at all.
+  It now switches on `pct<=0`, so any `pct>0` always gets its right cap,
+  even at zero fill.

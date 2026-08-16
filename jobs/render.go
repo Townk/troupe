@@ -80,7 +80,9 @@ const indeterminatePercent = "⋯" // ⋯
 // render (the user's bar-width contract, shared width: sized by the widest
 // percent text currently rendered, computed by widestPercentField and passed
 // in by the caller so every entry in the frame lands the same barW and its
-// cap in the same column).
+// cap in the same column). percentFieldW only sizes barW here — it does not
+// pad individual entries' percent text (entryLines right-anchors each
+// entry's own text against innerW directly, the percent-right-anchor rule).
 type cols struct {
 	hasCursor     bool
 	prefixW       int // columns before the bar starts (== the msg/rule indent)
@@ -149,6 +151,18 @@ func gaugeStyle(t dialog.Theme) lipgloss.Style {
 // at 0%/indeterminate (no known fill) and the right cap shown for any
 // partial fill (0% keeps the left cap and drops the right; 100% drops both
 // and is solid fill; spec §6).
+//
+// The branch below switches on pct itself, NOT on the rounded filled cell
+// count (the bug this comment guards against): a task that just started
+// (e.g. 0.4%) can round DOWN to filled==0 on a narrow-enough shared/
+// ratcheted bar — filled==0 does not mean pct==0. Switching on filled used
+// to fold that "just started, no cell filled yet" state into the 0% branch,
+// silently dropping the right cap the instant a task moved off
+// indeterminate/0% but before its first cell rounded up. pct<=0 alone
+// identifies the true 0%/indeterminate case; any pct>0 always takes the
+// default branch below and gets its right cap, even at filled==0 (fill*0 +
+// baseline + one right cap, landing the cap in the bar's last column same
+// as any other partial fill).
 func renderBar(pct float64, barW int, t dialog.Theme) string {
 	if barW <= 0 {
 		return ""
@@ -159,7 +173,7 @@ func renderBar(pct float64, barW int, t dialog.Theme) string {
 		filled = int(math.Round(pct / 100 * float64(barW)))
 	}
 	switch {
-	case filled <= 0:
+	case pct <= 0:
 		if barW == 1 {
 			return gauge.Render(string(barCapLeft))
 		}
@@ -216,15 +230,23 @@ func entryLines(j Job, isHL bool, c cols, innerW int, t dialog.Theme, resolver I
 	// Row 2: cursor · icon · bar · percent. c.barW is the ONE shared bar
 	// width for every entry in this frame (the user's bar-width contract,
 	// point 2) — no more per-row flex — so every bar's right cap lands in
-	// the same column. Percent text right-aligns within the shared
-	// c.percentFieldW field: the widest text sits flush against the fixed
-	// gapW gap after the cap; narrower text's gap to the cap grows instead
-	// (that's the field's leading padding), which is the contract's
-	// intended trade — cap-column alignment holds, not the gap.
+	// the same column. Percent text right-anchors so its own right edge
+	// always lands on the row's last content column (innerW-1) — exactly
+	// frameHPad columns from the dialog's outer border, ALWAYS (the user's
+	// percent-right-anchor rule, softening the old exactly-2 cap-gap rule):
+	// lead is computed from THIS render's actual c.barW (natural, shared-
+	// field-narrowed, or ratchet-clamped smaller still) and THIS entry's own
+	// pctText width, not a fixed gapW — so the lead-in gap absorbs whatever
+	// room c.barW gives up instead of stranding it as unstyled trailing pad
+	// past the text (which used to bleed past the row's own Mantle
+	// background once the ratchet clamped c.barW below its natural width).
+	// Consequence: the gap to the shared cap column varies with both the
+	// clamp and this entry's own text width (wider text → smaller gap) —
+	// intended; only the text's right edge is invariant.
 	pctText := formatPercent(j.Percent)
-	pctPad := c.percentFieldW - displaywidth.String(pctText)
-	if pctPad < 0 {
-		pctPad = 0
+	lead := innerW - c.prefixW - c.barW - displaywidth.String(pctText)
+	if lead < 0 {
+		lead = 0
 	}
 
 	var b strings.Builder
@@ -239,8 +261,8 @@ func entryLines(j Job, isHL bool, c cols, innerW int, t dialog.Theme, resolver I
 	b.WriteString(seg(t.Text, string(resolver.Resolve(j.Icon))))
 	b.WriteString(seg(t.Text, strings.Repeat(" ", gapW)))
 	b.WriteString(renderBar(j.Percent, c.barW, t))
-	b.WriteString(seg(t.Text, strings.Repeat(" ", gapW)))
-	b.WriteString(seg(t.Text, strings.Repeat(" ", pctPad)+pctText))
+	b.WriteString(seg(t.Text, strings.Repeat(" ", lead)))
+	b.WriteString(seg(t.Text, pctText))
 
 	// Row 3: the bar's own bottom frame edge — exactly this row's bar
 	// columns (same width and left offset as row 2's bar segment, in the

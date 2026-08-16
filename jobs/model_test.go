@@ -3,6 +3,7 @@ package jobs
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -436,6 +437,59 @@ func TestModelBarWidthRatchetShrinkOnly(t *testing.T) {
 	m = m2.(model)
 	if m.barWidthRatchet != 22 {
 		t.Fatalf("after resizing back wide, ratchet = %d, want 22 (stays — shrink-only)", m.barWidthRatchet)
+	}
+}
+
+// TestModelFreshTaskKeepsRightCapAcrossEarlyStates is the live-observed bug's
+// regression, walked through the model's real shrink-only ratchet (8fc7a86)
+// exactly as a single fresh task would: no sidecar yet (indeterminate) ->
+// 0% -> its first nonzero updates (0.4%, then 1% — both narrow enough,
+// against the ratcheted bar, to round DOWN to 0 filled cells) -> a normal
+// mid-run percent -> 100%. Width=50, single job (no cursor column, prefix=3,
+// innerW=44): the widest percent text seen keeps shrinking as the job's
+// percent text grows ("⋯"->"0%"->"0.4%"), so the ratchet narrows the bar
+// each poll and never grows back — the exact geometry the missing-cap bug
+// needed, since narrowing the bar is what makes a small nonzero pct round
+// to 0 filled cells. Per spec §6: indeterminate/0% render the left cap and
+// no right cap; 100% is solid fill with neither cap; every other state
+// (including the round-to-0-fill ones) must render a right cap.
+func TestModelFreshTaskKeepsRightCapAcrossEarlyStates(t *testing.T) {
+	root := t.TempDir()
+	writeJobDir(t, root, "fresh", `{"title":"fresh"}`, "", false) // no sidecar yet: indeterminate
+	o := Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50}
+	m := newModel(o)
+
+	steps := []struct {
+		name         string
+		progress     string // "" leaves the sidecar as-is (indeterminate at start)
+		wantLeftCap  bool
+		wantRightCap bool
+	}{
+		{"indeterminate (no sidecar)", "", true, false},
+		{"0%", "1 0 starting", true, false},
+		{"0.4% (just started)", "2 0.4 working", false, true},
+		{"1% (still narrow enough to round to 0 fill)", "3 1 working", false, true},
+		{"50% (ordinary mid-run fill)", "4 50 working", false, true},
+		{"100% (solid fill, no caps)", "5 100 done", false, false},
+	}
+	for _, s := range steps {
+		t.Run(s.name, func(t *testing.T) {
+			if s.progress != "" {
+				writeJobDir(t, root, "fresh", "", s.progress, false)
+				m2, _ := m.Update(pollTickMsg{})
+				m = m2.(model)
+			}
+			plain := strip(m.render())
+			gotLeft := strings.ContainsRune(plain, barCapLeft)
+			gotRight := strings.ContainsRune(plain, barCapRight)
+			if gotLeft != s.wantLeftCap {
+				t.Errorf("left cap present=%v, want %v:\n%s", gotLeft, s.wantLeftCap, plain)
+			}
+			if gotRight != s.wantRightCap {
+				t.Errorf("right cap present=%v, want %v:\n%s", gotRight, s.wantRightCap, plain)
+			}
+			assertPercentRightEdgesAligned(t, plain)
+		})
 	}
 }
 

@@ -63,12 +63,73 @@ func TestRenderBar(t *testing.T) {
 			pct:  0.0, barW: 1,
 			want: string(barCapLeft),
 		},
+		// --- regression: a just-started task's right cap (round(pct/100*barW)
+		// rounding DOWN to 0 filled cells on a narrow-enough shared/ratcheted
+		// bar must not be mistaken for pct==0 — any pct>0 still gets its right
+		// cap, at the bar's last column, even with zero fill glyphs.
+		{
+			name: "just-started: tiny fractional pct rounds to 0 fill, right cap still shows",
+			pct:  0.4, barW: 35, // round(0.004*... ) -> round(0.14)=0 fill, 34 baseline, 1 cap
+			want: strings.Repeat(string(barBaseGlyph), 34) + string(barCapRight),
+		},
+		{
+			name: "just-started: small integer pct also rounds to 0 fill under a ratcheted bar",
+			pct:  1.0, barW: 35, // round(0.35)=0 fill, 34 baseline, 1 cap
+			want: strings.Repeat(string(barBaseGlyph), 34) + string(barCapRight),
+		},
+		{
+			name: "just-started: barW=1 with 0-fill partial pct is just the right cap (not the left cap)",
+			pct:  0.4, barW: 1,
+			want: string(barCapRight),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := strip(renderBar(tt.pct, tt.barW, th))
 			if got != tt.want {
 				t.Errorf("renderBar(%v, %d):\n got  %q\n want %q", tt.pct, tt.barW, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestRenderBarRightCapPresentAcrossEveryState pins the SPEC'd cap-presence
+// rule (spec §6, entryLines' Row 2 comment) once, per entry state, at the
+// realistic single-job default-width geometry (innerW=44, prefix=3) the
+// live bug (right cap missing at task start) was observed under: bars share
+// ONE width sized by the widest percent text currently rendered (the user's
+// bar-width contract), so a task's early percents render against a
+// genuinely narrower barW than its own percent text alone would produce —
+// exactly where filled rounds down to 0 for a real, nonzero pct. Only
+// indeterminate/0% may render WITHOUT a right cap (the 0%-left-cap rule);
+// 100% renders with NEITHER cap (solid fill); every other state — including
+// tiny fractional/integer percents that round to 0 filled cells — must
+// render WITH a right cap.
+func TestRenderBarRightCapPresentAcrossEveryState(t *testing.T) {
+	th := dialog.DefaultTheme()
+	tests := []struct {
+		name         string
+		pct          float64
+		barW         int
+		wantLeftCap  bool
+		wantRightCap bool
+	}{
+		{"indeterminate", -1, 35, true, false},
+		{"0%", 0.0, 35, true, false},
+		{"0.4% (just started, rounds to 0 fill)", 0.4, 35, false, true},
+		{"1% (still rounds to 0 fill under the ratchet)", 1.0, 35, false, true},
+		{"57.2% (ordinary fractional fill)", 57.2, 35, false, true},
+		{"95% (ordinary integer fill, still short of solid)", 95.0, 35, false, true},
+		{"100% (solid fill, no caps)", 100.0, 35, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := strip(renderBar(tt.pct, tt.barW, th))
+			if hasLeft := strings.ContainsRune(got, barCapLeft); hasLeft != tt.wantLeftCap {
+				t.Errorf("renderBar(%v, %d) left cap present=%v, want %v: %q", tt.pct, tt.barW, hasLeft, tt.wantLeftCap, got)
+			}
+			if hasRight := strings.ContainsRune(got, barCapRight); hasRight != tt.wantRightCap {
+				t.Errorf("renderBar(%v, %d) right cap present=%v, want %v: %q", tt.pct, tt.barW, hasRight, tt.wantRightCap, got)
 			}
 		})
 	}
@@ -409,6 +470,63 @@ func assertCapColumnsAligned(t *testing.T, plain string) {
 	}
 }
 
+// percentBorderGap is the frame's own right-hand content padding (dialog's
+// unexported frameHPad, mirrored here — both are 2) — the fixed distance
+// the user's percent-right-anchor rule (ADJUSTMENT, softening the old
+// exactly-2 cap-gap rule) pins every percent row's text to, measured from
+// the frame's right border.
+const percentBorderGap = 2
+
+// isBarPercentRow reports whether line is a job entry's row 2 (cursor ·
+// icon · bar · percent) — the gauge apparatus (a cap or a fill/baseline
+// glyph) PLUS percent text (a literal "%" or the indeterminate glyph) —
+// as opposed to row 3 (the bare under-rule, gauge glyphs but no percent
+// text) or any other row.
+func isBarPercentRow(line string) bool {
+	hasGauge := strings.ContainsRune(line, barBaseGlyph) || strings.ContainsRune(line, barFillGlyph) ||
+		strings.ContainsRune(line, barCapLeft) || strings.ContainsRune(line, barCapRight)
+	if !hasGauge {
+		return false
+	}
+	return strings.ContainsRune(line, '%') || strings.Contains(line, indeterminatePercent)
+}
+
+// percentTrailingGap returns the number of blank display columns between a
+// row's last non-space content and the frame's right border character
+// ('│'); -1 if the row has no border (not a framed content row).
+func percentTrailingGap(row string) int {
+	idx := strings.LastIndex(row, "│")
+	if idx < 0 {
+		return -1
+	}
+	content := row[:idx]
+	trimmed := strings.TrimRight(content, " ")
+	return displaywidth.String(content) - displaywidth.String(trimmed)
+}
+
+// assertPercentRightEdgesAligned fails unless every row 2 (bar+percent) in
+// plain has its percent text's right edge sitting exactly percentBorderGap
+// columns from the frame's right border — the user's percent-right-anchor
+// rule, which must hold regardless of the bar's ratcheted/shared width (the
+// gap that flexes is the one BEFORE the text, between it and the shared cap
+// column — never the one after it, to the border).
+func assertPercentRightEdgesAligned(t *testing.T, plain string) {
+	t.Helper()
+	found := 0
+	for _, line := range strings.Split(plain, "\n") {
+		if !isBarPercentRow(line) {
+			continue
+		}
+		if gap := percentTrailingGap(line); gap != percentBorderGap {
+			t.Errorf("percent right-edge gap = %d, want %d (row: %q)", gap, percentBorderGap, line)
+		}
+		found++
+	}
+	if found == 0 {
+		t.Fatal("expected >=1 bar+percent row to compare, found 0")
+	}
+}
+
 // rowWidths returns each line's display width (post-ANSI-strip).
 func rowWidths(plain string) []int {
 	lines := strings.Split(plain, "\n")
@@ -486,6 +604,9 @@ func TestRenderMultiJobCursor(t *testing.T) {
 	// job b's "10%" (3-wide) share one bar width, so their caps land in the
 	// same column despite the different percent-text lengths.
 	assertCapColumnsAligned(t, plain)
+	// The percent-right-anchor rule: both rows' percent text right edges
+	// land at the same fixed border gap despite the different text widths.
+	assertPercentRightEdgesAligned(t, plain)
 }
 
 func TestRenderOverflowBothIndicators(t *testing.T) {
@@ -514,6 +635,7 @@ func TestRenderOverflowBothIndicators(t *testing.T) {
 	}
 	assertNoRowExceeds(t, plain, goldenWidth)
 	assertCapColumnsAligned(t, plain)
+	assertPercentRightEdgesAligned(t, plain)
 }
 
 // TestRenderBarWidthClamp pins Render's barWidth parameter directly (the
@@ -521,6 +643,12 @@ func TestRenderOverflowBothIndicators(t *testing.T) {
 // arguments, including the caller-resolved ratchet — it does not compute
 // or persist any ratchet of its own, only clamps c.barW down to barWidth
 // when barWidth is positive and smaller than this render's natural width.
+// It also pins the percent-right-anchor rule under that same clamp (the
+// ADJUSTMENT): a clamped barW shortens the row's own content well short of
+// innerW, but the percent text's right edge must still land at the fixed
+// percentBorderGap from the border — the lead-in gap before the text
+// absorbs the clamp instead of stranding it as unstyled trailing pad past
+// the text.
 func TestRenderBarWidthClamp(t *testing.T) {
 	th := dialog.DefaultTheme()
 	jobsList := []Job{
@@ -544,6 +672,14 @@ func TestRenderBarWidthClamp(t *testing.T) {
 		t.Errorf("clamped cap column = %d, want %d (natural - 5)", capsClamped[0], capsNatural[0]-5)
 	}
 	assertCapColumnsAligned(t, plainClamped)
+	// The regression: BEFORE the percent-right-anchor fix, clamping barW
+	// shrank the row's own content short of innerW and nothing repositioned
+	// the percent field, so its right edge drifted away from the border by
+	// the clamp amount instead of staying fixed. Must hold for both the
+	// natural (unclamped) and clamped renders, across the two different
+	// percent-text widths ("57.2%" vs "10%") in this frame.
+	assertPercentRightEdgesAligned(t, plain0)
+	assertPercentRightEdgesAligned(t, plainClamped)
 
 	// A ratchet LARGER than natural must have no effect (Render only ever
 	// narrows, it never widens past the natural geometry).
