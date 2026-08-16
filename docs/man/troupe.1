@@ -101,10 +101,13 @@ pane width for measurement/sizing
 print the rendered height for the current live\-task count and exit (no TUI)
 .TP
 \fB\-\-launched\-height\fR \fI<n>\fR
-full\-frame height the popup was launched at; on divergence, quit with the resize action (0/absent: never)
+full\-frame height the popup was launched at; on divergence, quit with the resize action (0/absent: never; ignored with \-\-follow)
 .TP
 \fB\-\-select\fR \fI<id>\fR
 job id to start the cursor on, if still live (resize relaunch cursor preservation)
+.TP
+\fB\-\-follow\fR
+long\-lived mode: cancel/logs stream to stdout without quitting (ESC/q exits); ignores \-\-launched\-height; honors TROUPE_RESIZE_CMD (opaque %h/%w resize\-hook command, run on a debounced height change)
 .SH "FLAGS (every subcommand)"
 .PP
 Every subcommand except jobs additionally accepts (jobs has no

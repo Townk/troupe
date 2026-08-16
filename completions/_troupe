@@ -165,8 +165,9 @@ _troupe_cmd_jobs() {
     '--symbols-db[Nerd Font symbols database for glyph\:<name> icon resolution (env TROUPE_SYMBOLS_DB)]:file:' \
     '--width[pane width for measurement/sizing]:cols:' \
     '--measure[print the rendered height for the current live-task count and exit (no TUI)]' \
-    '--launched-height[full-frame height the popup was launched at; on divergence, quit with the resize action (0/absent\: never)]:n:' \
+    '--launched-height[full-frame height the popup was launched at; on divergence, quit with the resize action (0/absent\: never; ignored with --follow)]:n:' \
     '--select[job id to start the cursor on, if still live (resize relaunch cursor preservation)]:id:' \
+    '--follow[long-lived mode\: cancel/logs stream to stdout without quitting (ESC/q exits); ignores --launched-height; honors TROUPE_RESIZE_CMD (opaque %h/%w resize-hook command, run on a debounced height change)]' \
     '--theme-accent[title accent color (hex) (env TROUPE_THEME_ACCENT, falls back to ASK_THEME_ACCENT)]:hex:' \
     '--theme-border[default border/focus color (hex) (env TROUPE_THEME_BORDER, falls back to ASK_THEME_BORDER)]:hex:' \
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \

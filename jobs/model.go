@@ -3,16 +3,25 @@
 // dismiss/cancel/logs/resize — the dashboard is persistent, so there is no
 // auto-close action anymore; an empty scan just renders the empty state and
 // keeps polling). The widget renders and reflects only — it never cancels a
-// job, tails logs, or re-launches anything; the caller (the chezmoi
-// job-runner driver) does that in response to the ONE action line this
-// widget prints to stdout. resize is the one exception to "reflects only":
-// tmux popups cannot resize after launch, so when the rendered frame height
-// drifts from the height the caller launched the popup at (--launched-height),
-// the widget quits and asks its host to re-measure and relaunch it.
+// job, tails logs, or re-launches anything; the caller does that in
+// response to the actions this widget hands out. Two host modes (spec §6
+// rev 2026-08-16 "host modes"): one-shot (the default, popup host) prints
+// at most ONE action line to stdout and exits — resize is its one exception
+// to "reflects only": tmux popups cannot resize after launch, so when the
+// rendered frame height drifts from the height the caller launched the
+// popup at (--launched-height), the widget exits BEFORE painting the new
+// layout (frozen last-good frame) and asks its host to re-measure and
+// relaunch it, height riding the wire (`resize\t<h>[\t<id>]`). Follow (the
+// floating-pane host) is long-lived: cancel/logs stream through
+// Options.OnAction without quitting, --launched-height is ignored, and
+// Options.ResizeCmd (the CLI's TROUPE_RESIZE_CMD) drives a live re-snug
+// hook on the same debounced height-change instead.
 package jobs
 
 import (
 	"os"
+	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,12 +55,38 @@ type Options struct {
 	// the resize outcome carried, so the new instance's cursor lands back
 	// where the user left it instead of resetting to the top.
 	Select string
+
+	// Follow switches to the long-lived host mode (spec §6 rev 2026-08-16
+	// "host modes", Follow): cancel/logs stream through OnAction instead of
+	// quitting, ESC/q is the only way out, --launched-height's resize wire
+	// never fires (a floating pane has no fixed launch size to compare
+	// against), and ResizeCmd drives re-snug instead.
+	Follow bool
+
+	// OnAction is called synchronously, in Follow mode only, each time a
+	// cancel/logs action fires — instead of quitting, so the caller (the
+	// CLI layer) can print the line and let the dashboard keep running. The
+	// model only signals; OnAction is where the caller actually prints
+	// (mirrors the Run/CLI split: the widget renders and reflects, the
+	// caller owns process-level effects). Nil is a safe no-op; a real
+	// Follow run always wires one.
+	OnAction func(Outcome)
+
+	// ResizeCmd is the TROUPE_RESIZE_CMD hook template (spec §6 Follow): an
+	// opaque shell command with %h/%w placeholders, substituted with the
+	// new full-frame height and Width and run via `sh -c` on a debounce-
+	// confirmed height change. Empty (the default, and always in non-Follow
+	// runs — one-shot keeps the resize wire instead): no hook. The CLI
+	// layer reads TROUPE_RESIZE_CMD at startup; Follow gates its use here
+	// too, so passing it without Follow is inert.
+	ResizeCmd string
 }
 
 // Outcome is what the widget hands back to the caller: at most one action.
 // The zero value (Action == "") is the dismiss outcome (ESC/q): empty stdout.
 type Outcome struct {
 	Action string // "" (dismiss) | "cancel" | "logs" | "resize"
+	Height int    // "resize" only: the new full-frame height (spec §6 rev: `resize\t<h>[\t<id>]` — the caller skips its re-measure round trip)
 	ID     string // the selected job's id ("cancel"/"logs" always; "resize" only when a job is selected)
 }
 
@@ -76,12 +111,32 @@ type model struct {
 	quitting bool
 
 	// heightDivergent is the resize debounce: set once the rendered height
-	// first differs from opts.LaunchedHeight, cleared the moment a poll
-	// finds them equal again. Only a SECOND consecutive divergent poll
-	// fires the resize outcome — a lone divergent tick is treated as a
-	// mid-transition frame (e.g. a job's row count about to settle back),
-	// not a real content-height change.
+	// first differs from its baseline (opts.LaunchedHeight in one-shot
+	// mode, hookHeight in Follow mode — the two never coexist in one run,
+	// so one field serves both), cleared the moment a poll finds them equal
+	// again. Only a SECOND consecutive divergent poll fires (the resize
+	// outcome in one-shot; the ResizeCmd hook in Follow) — a lone divergent
+	// tick is treated as a mid-transition frame (e.g. a job's row count
+	// about to settle back), not a real content-height change.
 	heightDivergent bool
+
+	// frozen/frozenView implement the resize wire's exit-before-repaint
+	// contract (spec §6 rev 2026-08-16, one-shot only): the instant a poll's
+	// height FIRST diverges from opts.LaunchedHeight, View() freezes at
+	// frozenView — the frame that was already on screen going into that
+	// tick — and holds it there through the confirming tick and the final
+	// pre-Quit render, so no post-divergence frame (not even a
+	// since-reverted mid-transition one) ever reaches the screen. Cleared
+	// the moment a tick's height matches the baseline again.
+	frozen     bool
+	frozenView string
+
+	// hookHeight is Follow mode's ResizeCmd debounce baseline (spec §6
+	// Follow): unlike LaunchedHeight (fixed — the caller relaunches after
+	// resize), Follow never relaunches, so this must move to the new height
+	// every time the hook fires, or every later poll would refire against a
+	// stale baseline. Seeded at construction to the initial render height.
+	hookHeight int
 
 	// barWidthRatchet is the shared bar width every entry in this frame
 	// renders with, once ratcheted (the user's bar-width contract point 3):
@@ -132,6 +187,7 @@ func newModel(o Options) model {
 		}
 	}
 	m.applyBarWidthRatchet()
+	m.hookHeight = m.height() // Follow's ResizeCmd baseline; harmless when unused
 	return m
 }
 
@@ -162,6 +218,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case pollTickMsg:
+		// Captured BEFORE any mutation below: exactly what's on screen right
+		// now (m.render() against the model's still-unmutated fields). This
+		// poll's candidate frozen frame, if it turns out to be the first
+		// tick where the height diverges (one-shot resize wire, below).
+		preScanView := m.render()
+
 		jobsList, err := Scan(m.opts.StateRoot)
 		if err == nil {
 			m.jobsList = jobsList
@@ -174,25 +236,57 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.applyBarWidthRatchet()
 
-		// The resize wire (0/absent LaunchedHeight means "never emit
-		// resize" — every inline caller): compare THIS poll's full-frame
-		// height against the height the caller's popup was launched at,
-		// debounced across one extra tick so a mid-transition frame can't
-		// flap the popup.
-		if m.opts.LaunchedHeight > 0 {
+		// The resize wire (0/absent LaunchedHeight, or Follow mode: never
+		// emit resize — every inline caller, and every Follow run): compare
+		// THIS poll's full-frame height against the height the caller's
+		// popup was launched at, debounced across one extra tick so a
+		// mid-transition frame can't flap the popup. Exit-before-repaint
+		// (spec §6 rev 2026-08-16): the moment the height first diverges,
+		// freeze View() at preScanView (the frame already on screen) and
+		// hold it — through the confirming tick and the final pre-Quit
+		// render — so the new layout never paints before exit; a revert to
+		// matching before confirmation unfreezes and resumes live
+		// rendering.
+		if !m.opts.Follow && m.opts.LaunchedHeight > 0 {
 			if m.height() != m.opts.LaunchedHeight {
 				if m.heightDivergent {
-					m.outcome = Outcome{Action: "resize", ID: m.selectedID()}
+					m.outcome = Outcome{Action: "resize", Height: m.height(), ID: m.selectedID()}
 					m.quitting = true
 					return m, tea.Quit
 				}
 				m.heightDivergent = true
+				m.frozen = true
+				m.frozenView = preScanView
+			} else {
+				m.heightDivergent = false
+				m.frozen = false
+				m.frozenView = ""
+			}
+		}
+
+		// Follow mode's ResizeCmd hook (spec §6 Follow): same two-tick
+		// debounce, but against the self-updating hookHeight baseline
+		// instead of a fixed LaunchedHeight — Follow never relaunches, so
+		// the baseline must move to the new height once the hook fires, or
+		// every later poll would refire against a stale one. No freeze
+		// here: Follow keeps rendering live — the HOST pane resizes, not
+		// the content.
+		var hookCmd tea.Cmd
+		if m.opts.Follow && m.opts.ResizeCmd != "" {
+			if current := m.height(); current != m.hookHeight {
+				if m.heightDivergent {
+					hookCmd = runResizeHook(m.opts.ResizeCmd, current, m.opts.Width)
+					m.hookHeight = current
+					m.heightDivergent = false
+				} else {
+					m.heightDivergent = true
+				}
 			} else {
 				m.heightDivergent = false
 			}
 		}
 
-		return m, pollCmd()
+		return m, tea.Batch(pollCmd(), hookCmd)
 
 	case tea.KeyPressMsg:
 		switch {
@@ -200,13 +294,27 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.quitting = true
 			return m, tea.Quit
 		case msg.String() == "ctrl+c":
-			if id := m.selectedID(); id != "" {
+			id := m.selectedID()
+			if m.opts.Follow {
+				if id != "" && m.opts.OnAction != nil {
+					m.opts.OnAction(Outcome{Action: "cancel", ID: id})
+				}
+				return m, nil // Follow: streams, never quits (spec §6 Follow)
+			}
+			if id != "" {
 				m.outcome = Outcome{Action: "cancel", ID: id}
 			}
 			m.quitting = true
 			return m, tea.Quit
 		case msg.Code == tea.KeyEnter:
-			if id := m.selectedID(); id != "" {
+			id := m.selectedID()
+			if m.opts.Follow {
+				if id != "" && m.opts.OnAction != nil {
+					m.opts.OnAction(Outcome{Action: "logs", ID: id})
+				}
+				return m, nil // Follow: streams, never quits (spec §6 Follow)
+			}
+			if id != "" {
 				m.outcome = Outcome{Action: "logs", ID: id}
 			}
 			m.quitting = true
@@ -234,9 +342,43 @@ func (m model) render() string {
 }
 
 func (m model) View() tea.View {
-	v := tea.NewView(m.render())
+	content := m.render()
+	if m.frozen {
+		// Exit-before-repaint (spec §6 rev 2026-08-16): a confirmed-pending
+		// or just-confirmed height divergence freezes the screen at the
+		// last good pre-divergence frame instead of the current (already
+		// diverged) content.
+		content = m.frozenView
+	}
+	v := tea.NewView(content)
 	v.KeyboardEnhancements = tea.KeyboardEnhancements{ReportAllKeysAsEscapeCodes: true}
 	return v
+}
+
+// runResizeHook is the seam Update calls to build the ResizeCmd hook
+// command: a var so tests can substitute a recording stub (mirroring the
+// house's hasTTY/runWidget seam convention) and assert invocation
+// count/args directly, without spawning a real shell or unpacking the
+// tea.Batch the real Cmd rides in.
+var runResizeHook = runResizeHookCmd
+
+// resizeHookRanMsg is the (unhandled — Update's switch falls through to
+// `return m, nil` for it) tea.Msg runResizeHookCmd produces once the hook
+// process exits. It exists only so the Cmd func returns SOME Msg; nothing
+// observes its value.
+type resizeHookRanMsg struct{}
+
+// runResizeHookCmd substitutes %h (height) and %w (width) into template and
+// runs the result via `sh -c` (spec §6 Follow: TROUPE_RESIZE_CMD). Like
+// every tea.Cmd, the bubbletea runtime executes it in its own goroutine, so
+// this never blocks Update/View; failures are ignored by contract.
+func runResizeHookCmd(template string, height, width int) tea.Cmd {
+	return func() tea.Msg {
+		cmdStr := strings.ReplaceAll(template, "%h", strconv.Itoa(height))
+		cmdStr = strings.ReplaceAll(cmdStr, "%w", strconv.Itoa(width))
+		_ = exec.Command("sh", "-c", cmdStr).Run() // fire-and-forget; errors ignored
+		return resizeHookRanMsg{}
+	}
 }
 
 // Run drives the dashboard as an interactive tea.Program and returns the

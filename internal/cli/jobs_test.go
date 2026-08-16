@@ -197,8 +197,8 @@ func TestJobsActionStdout(t *testing.T) {
 		{"dismiss: empty stdout", jobs.Outcome{}, exitOK, ""},
 		{"cancel: id on stdout", jobs.Outcome{Action: "cancel", ID: "job-1"}, exitOK, "cancel\tjob-1\n"},
 		{"logs: id on stdout", jobs.Outcome{Action: "logs", ID: "job-1"}, exitOK, "logs\tjob-1\n"},
-		{"resize with a selected id: bare word + tab + id", jobs.Outcome{Action: "resize", ID: "job-1"}, exitOK, "resize\tjob-1\n"},
-		{"resize with no selection: bare word only", jobs.Outcome{Action: "resize"}, exitOK, "resize\n"},
+		{"resize with a selected id: height + tab + id", jobs.Outcome{Action: "resize", Height: 12, ID: "job-1"}, exitOK, "resize\t12\tjob-1\n"},
+		{"resize with no selection: height only", jobs.Outcome{Action: "resize", Height: 9}, exitOK, "resize\t9\n"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -211,6 +211,92 @@ func TestJobsActionStdout(t *testing.T) {
 				t.Errorf("stdout = %q, want %q", out, tc.wantOut)
 			}
 		})
+	}
+}
+
+// --- --follow / TROUPE_RESIZE_CMD (spec §6 rev 2026-08-16 "host modes") -----
+
+// TestJobsFollowFlagMapping: --follow reaches jobs.Options as Follow: true
+// with a non-nil OnAction (the CLI's streaming sink); absent, both are the
+// non-Follow zero values.
+func TestJobsFollowFlagMapping(t *testing.T) {
+	got := stubJobsWidget(t, jobs.Outcome{}, nil)
+	if code, _, _ := runTroupe("jobs", "--follow"); code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if !got.Follow {
+		t.Error("--follow must map to Options.Follow = true")
+	}
+	if got.OnAction == nil {
+		t.Error("--follow must wire Options.OnAction (the streaming print sink)")
+	}
+}
+
+func TestJobsFollowFlagDefaultsToFalse(t *testing.T) {
+	got := stubJobsWidget(t, jobs.Outcome{}, nil)
+	if code, _, _ := runTroupe("jobs"); code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if got.Follow {
+		t.Error("default Follow must be false")
+	}
+	if got.OnAction != nil {
+		t.Error("default OnAction must be nil (one-shot mode never streams)")
+	}
+}
+
+// TestJobsFollowReadsResizeCmdEnv: TROUPE_RESIZE_CMD is read at startup,
+// --follow only, and lands verbatim in Options.ResizeCmd.
+func TestJobsFollowReadsResizeCmdEnv(t *testing.T) {
+	t.Setenv(jobsResizeCmdEnv, "tmux resize-pane -t %pane -y %h")
+	got := stubJobsWidget(t, jobs.Outcome{}, nil)
+	if code, _, _ := runTroupe("jobs", "--follow"); code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if got.ResizeCmd != "tmux resize-pane -t %pane -y %h" {
+		t.Errorf("ResizeCmd = %q, want the env value verbatim", got.ResizeCmd)
+	}
+}
+
+// TestJobsOneShotIgnoresResizeCmdEnv: one-shot mode (no --follow) never
+// looks up TROUPE_RESIZE_CMD at all, even when it's set — it keeps the
+// resize wire instead (spec §6: "Works only in follow mode").
+func TestJobsOneShotIgnoresResizeCmdEnv(t *testing.T) {
+	t.Setenv(jobsResizeCmdEnv, "should never be read")
+	got := stubJobsWidget(t, jobs.Outcome{}, nil)
+	if code, _, _ := runTroupe("jobs"); code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if got.ResizeCmd != "" {
+		t.Errorf("one-shot ResizeCmd = %q, want empty (env unread outside --follow)", got.ResizeCmd)
+	}
+}
+
+// TestJobsFollowStreamsViaOnAction: the model/CLI split in practice — the
+// widget signals actions through OnAction, and the CLI's OnAction sink
+// prints-and-continues (one line per action, in order) instead of
+// one-shot's print-and-exit. The final Run() outcome is Follow's own
+// dismiss (ESC/q leaves m.outcome at its zero value), so nothing more
+// prints after the stream.
+func TestJobsFollowStreamsViaOnAction(t *testing.T) {
+	origRun, origTTY := runJobsWidget, hasTTY
+	runJobsWidget = func(o jobs.Options) (jobs.Outcome, error) {
+		if o.OnAction == nil {
+			t.Fatal("Follow mode must wire OnAction")
+		}
+		o.OnAction(jobs.Outcome{Action: "cancel", ID: "job-1"})
+		o.OnAction(jobs.Outcome{Action: "logs", ID: "job-2"})
+		return jobs.Outcome{}, nil // ESC/q: dismiss, nothing further on stdout
+	}
+	hasTTY = func() bool { return true }
+	t.Cleanup(func() { runJobsWidget, hasTTY = origRun, origTTY })
+
+	code, out, _ := runTroupe("jobs", "--follow")
+	if code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if want := "cancel\tjob-1\nlogs\tjob-2\n"; out != want {
+		t.Errorf("stdout = %q, want %q", out, want)
 	}
 }
 

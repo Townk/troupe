@@ -270,10 +270,23 @@ func TestModelResizeDivergenceEmitsResizeAfterDebounce(t *testing.T) {
 		t.Fatalf("setup: selectedID = %q, want job-b", id)
 	}
 
+	// The last-good frame, before any divergence — exit-before-repaint must
+	// keep this exact string on screen through every subsequent View() call
+	// in this test, right up to (and including) the quitting render.
+	lastGood := m.View().Content
+
 	// A third job appears: the rendered height grows past `launched`.
 	writeJobDir(t, root, "job-c", `{"title":"c"}`, "1 0 working", false)
+	wantHeight := Measure(Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50})
+	if wantHeight == launched {
+		t.Fatalf("setup: a third job must actually change the rendered height (both %d)", wantHeight)
+	}
 
-	// First divergent poll: debounced, must NOT fire yet.
+	// First divergent poll: debounced, must NOT fire yet — and the view
+	// must already be frozen at lastGood (exit-before-repaint starts at
+	// first divergence, not just at the confirming quit): no post-
+	// divergence frame — not even a mid-transition one — may reach the
+	// screen.
 	m2, cmd := m.Update(pollTickMsg{})
 	m = m2.(model)
 	if m.quitting || m.outcome != (Outcome{}) {
@@ -285,18 +298,26 @@ func TestModelResizeDivergenceEmitsResizeAfterDebounce(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("debounced poll must still re-arm the next tick")
 	}
+	if got := m.View().Content; got != lastGood {
+		t.Errorf("view after first divergent poll changed — exit-before-repaint must freeze at the last good frame\ngot:  %q\nwant: %q", got, lastGood)
+	}
 
-	// Second consecutive divergent poll: fires, carrying the selected id.
+	// Second consecutive divergent poll: fires, carrying the selected id
+	// and the new height — and the render that accompanies this very Quit
+	// must STILL be the frozen frame, never the new (taller) layout.
 	m2, cmd = m.Update(pollTickMsg{})
 	m = m2.(model)
 	if !m.quitting {
 		t.Fatal("second consecutive divergent poll must quit")
 	}
-	if m.outcome != (Outcome{Action: "resize", ID: "job-b"}) {
-		t.Errorf("outcome = %+v, want resize/job-b", m.outcome)
+	if m.outcome != (Outcome{Action: "resize", Height: wantHeight, ID: "job-b"}) {
+		t.Errorf("outcome = %+v, want resize/%d/job-b", m.outcome, wantHeight)
 	}
 	if cmd == nil {
 		t.Fatal("resize must return tea.Quit")
+	}
+	if got := m.View().Content; got != lastGood {
+		t.Errorf("view on the quitting render changed — exit-before-repaint must never paint the new layout before exit\ngot:  %q\nwant: %q", got, lastGood)
 	}
 }
 
@@ -415,6 +436,242 @@ func TestModelBarWidthRatchetShrinkOnly(t *testing.T) {
 	m = m2.(model)
 	if m.barWidthRatchet != 22 {
 		t.Fatalf("after resizing back wide, ratchet = %d, want 22 (stays — shrink-only)", m.barWidthRatchet)
+	}
+}
+
+// --- Follow mode (spec §6 rev 2026-08-16 "host modes", Follow) -------------
+
+// TestModelFollowStreamsActionsThenEsc: cancel then logs then ESC, scripted
+// in ONE model run. Follow mode must stream both actions through OnAction,
+// in order, WITHOUT quitting — the process only ends on ESC.
+func TestModelFollowStreamsActionsThenEsc(t *testing.T) {
+	var got []Outcome
+	o := testOpts(t, "job-a", "job-b")
+	o.Follow = true
+	o.OnAction = func(out Outcome) { got = append(got, out) }
+	m := newModel(o)
+
+	// cancel job-a (cursor starts at 0).
+	m2, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	m = m2.(model)
+	if m.quitting {
+		t.Fatal("Follow mode must not quit on cancel")
+	}
+	if cmd != nil {
+		t.Error("Follow mode's streamed cancel must not return a command")
+	}
+
+	// move to job-b, then logs.
+	m2, _ = m.Update(key('j'))
+	m = m2.(model)
+	m2, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = m2.(model)
+	if m.quitting {
+		t.Fatal("Follow mode must not quit on logs")
+	}
+	if cmd != nil {
+		t.Error("Follow mode's streamed logs must not return a command")
+	}
+
+	if len(got) != 2 {
+		t.Fatalf("OnAction fired %d times, want 2: %+v", len(got), got)
+	}
+	if got[0] != (Outcome{Action: "cancel", ID: "job-a"}) {
+		t.Errorf("first streamed action = %+v, want cancel/job-a", got[0])
+	}
+	if got[1] != (Outcome{Action: "logs", ID: "job-b"}) {
+		t.Errorf("second streamed action = %+v, want logs/job-b", got[1])
+	}
+
+	// The dashboard is still running: process must have kept polling/
+	// rendering between the two streamed actions and up to this point.
+	if m.quitting {
+		t.Fatal("Follow mode must still be running after two streamed actions")
+	}
+
+	// ESC ends it — exit 0, nothing further streamed.
+	m2, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m = m2.(model)
+	if !m.quitting {
+		t.Fatal("esc must quit even in Follow mode")
+	}
+	if cmd == nil {
+		t.Fatal("esc must return tea.Quit")
+	}
+	if len(got) != 2 {
+		t.Fatalf("esc must not stream another action, got %d: %+v", len(got), got)
+	}
+	if m.outcome != (Outcome{}) {
+		t.Errorf("esc outcome = %+v, want the zero value (dismiss — nothing further on stdout)", m.outcome)
+	}
+}
+
+// TestModelFollowCtrlCAndEnterNoopWithoutSelection: Follow mode's streamed
+// actions require a selected job — with none, cancel/logs must be a no-op
+// (no OnAction call, no quit), not a dismiss-and-exit like one-shot's
+// analogous edge case.
+func TestModelFollowCtrlCAndEnterNoopWithoutSelection(t *testing.T) {
+	fired := false
+	o := testOpts(t) // no jobs
+	o.Follow = true
+	o.OnAction = func(Outcome) { fired = true }
+	m := newModel(o)
+
+	m2, _ := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	m = m2.(model)
+	if m.quitting || fired {
+		t.Errorf("ctrl+c with no selection must be a no-op in Follow mode, got quitting=%v fired=%v", m.quitting, fired)
+	}
+	m2, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = m2.(model)
+	if m.quitting || fired {
+		t.Errorf("enter with no selection must be a no-op in Follow mode, got quitting=%v fired=%v", m.quitting, fired)
+	}
+}
+
+// TestModelFollowIgnoresLaunchedHeight: Follow mode never fires the
+// one-shot resize wire, even with LaunchedHeight set and a real,
+// debounce-confirmed rendered-height divergence.
+func TestModelFollowIgnoresLaunchedHeight(t *testing.T) {
+	root := t.TempDir()
+	writeJobDir(t, root, "a", `{"title":"a"}`, "1 0 working", false)
+	launched := Measure(Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50})
+
+	o := Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50, LaunchedHeight: launched, Follow: true}
+	m := newModel(o)
+
+	writeJobDir(t, root, "b", `{"title":"b"}`, "1 0 working", false)
+	for range 4 {
+		m2, _ := m.Update(pollTickMsg{})
+		m = m2.(model)
+		if m.quitting || m.outcome != (Outcome{}) {
+			t.Fatalf("Follow mode must never emit resize, got quitting=%v outcome=%+v", m.quitting, m.outcome)
+		}
+	}
+}
+
+// TestModelFollowResizeHookDebounced: the ResizeCmd hook fires exactly once
+// per stable height change — not on the first (debounced) divergent poll,
+// and not again on a later poll once the change has settled.
+func TestModelFollowResizeHookDebounced(t *testing.T) {
+	origHook := runResizeHook
+	type call struct{ height, width int }
+	var calls []call
+	runResizeHook = func(template string, height, width int) tea.Cmd {
+		calls = append(calls, call{height, width})
+		return nil
+	}
+	t.Cleanup(func() { runResizeHook = origHook })
+
+	root := t.TempDir()
+	writeJobDir(t, root, "a", `{"title":"a"}`, "1 0 working", false)
+	o := Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50, Follow: true, ResizeCmd: "irrelevant %h %w"}
+	m := newModel(o)
+
+	writeJobDir(t, root, "b", `{"title":"b"}`, "1 0 working", false)
+	wantHeight := Measure(Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50})
+
+	// First divergent poll: debounced, no invocation yet.
+	m2, _ := m.Update(pollTickMsg{})
+	m = m2.(model)
+	if len(calls) != 0 {
+		t.Fatalf("hook must not fire on the first divergent poll, got %+v", calls)
+	}
+
+	// Second consecutive divergent poll: fires exactly once, with the new
+	// height and the configured width.
+	m2, _ = m.Update(pollTickMsg{})
+	m = m2.(model)
+	if len(calls) != 1 {
+		t.Fatalf("hook must fire exactly once on the confirming poll, got %+v", calls)
+	}
+	if calls[0] != (call{wantHeight, 50}) {
+		t.Errorf("hook call = %+v, want {%d 50}", calls[0], wantHeight)
+	}
+
+	// Further stable polls (no change) must not re-fire it.
+	for range 3 {
+		m2, _ = m.Update(pollTickMsg{})
+		m = m2.(model)
+	}
+	if len(calls) != 1 {
+		t.Errorf("stable polls after the change re-fired the hook: %+v", calls)
+	}
+}
+
+// TestModelFollowResizeHookAbsentIsNoop: ResizeCmd empty (the default) — no
+// invocation, no matter how the height changes.
+func TestModelFollowResizeHookAbsentIsNoop(t *testing.T) {
+	origHook := runResizeHook
+	fired := false
+	runResizeHook = func(string, int, int) tea.Cmd { fired = true; return nil }
+	t.Cleanup(func() { runResizeHook = origHook })
+
+	root := t.TempDir()
+	writeJobDir(t, root, "a", `{"title":"a"}`, "1 0 working", false)
+	o := Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50, Follow: true} // ResizeCmd unset
+	m := newModel(o)
+
+	writeJobDir(t, root, "b", `{"title":"b"}`, "1 0 working", false)
+	for range 3 {
+		m2, _ := m.Update(pollTickMsg{})
+		m = m2.(model)
+	}
+	if fired {
+		t.Error("an absent ResizeCmd must never invoke the hook")
+	}
+}
+
+// TestModelOneShotIgnoresResizeCmd: a one-shot model (Follow: false) must
+// never invoke the hook even if ResizeCmd is set (defense in depth — the
+// CLI layer already only wires TROUPE_RESIZE_CMD into Options for --follow,
+// but the model itself must not depend on that).
+func TestModelOneShotIgnoresResizeCmd(t *testing.T) {
+	origHook := runResizeHook
+	fired := false
+	runResizeHook = func(string, int, int) tea.Cmd { fired = true; return nil }
+	t.Cleanup(func() { runResizeHook = origHook })
+
+	root := t.TempDir()
+	writeJobDir(t, root, "a", `{"title":"a"}`, "1 0 working", false)
+	o := Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50, ResizeCmd: "echo %h %w"} // Follow unset
+	m := newModel(o)
+
+	writeJobDir(t, root, "b", `{"title":"b"}`, "1 0 working", false)
+	for range 3 {
+		m2, _ := m.Update(pollTickMsg{})
+		m = m2.(model)
+	}
+	if fired {
+		t.Error("one-shot mode must ignore ResizeCmd entirely")
+	}
+}
+
+// TestRunResizeHookCmdSubstitutesAndRuns: the real (non-stubbed) hook
+// builder substitutes %h/%w and runs the result via sh -c — a fake command
+// records the substituted values to a temp file.
+func TestRunResizeHookCmdSubstitutesAndRuns(t *testing.T) {
+	recFile := filepath.Join(t.TempDir(), "calls.txt")
+	template := "echo %h %w >> " + recFile
+	cmd := runResizeHookCmd(template, 17, 57)
+	if msg := cmd(); msg != (resizeHookRanMsg{}) {
+		t.Errorf("cmd() = %#v, want resizeHookRanMsg{}", msg)
+	}
+	got, err := os.ReadFile(recFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "17 57\n" {
+		t.Errorf("recorded %q, want %q", got, "17 57\n")
+	}
+}
+
+// TestRunResizeHookCmdIgnoresFailure: a failing command must not panic or
+// surface an error — hook failures are ignored by contract.
+func TestRunResizeHookCmdIgnoresFailure(t *testing.T) {
+	cmd := runResizeHookCmd("exit 1", 10, 20)
+	if msg := cmd(); msg != (resizeHookRanMsg{}) {
+		t.Errorf("cmd() = %#v, want resizeHookRanMsg{} even on failure", msg)
 	}
 }
 

@@ -54,8 +54,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CLI appends it to the resize line (`resize\t<id>`) whenever a job is
   selected when it fires, so a caller round-tripping that id back through
   `--select` on the relaunch keeps the user's selection across the resize.
+- `jobs`: host modes (spec §6 rev 2026-08-16). `--follow` is the new
+  long-lived host contract for a floating-pane host: `cancel\t<id>` and
+  `logs\t<id>` stream to stdout as their own line the instant they fire —
+  flushed immediately (no buffering sits in front of stdout) — WITHOUT
+  quitting, so the dashboard keeps polling and rendering; only `ESC`/`q`
+  exit (0, nothing further on stdout). `--launched-height` and its resize
+  wire are ignored in this mode — there's no fixed popup size to compare
+  against — and `TROUPE_RESIZE_CMD` (read once at startup, `--follow` only)
+  takes over instead: an opaque shell command with `%h`/`%w` placeholders
+  (new full-frame height, width), substituted and run via `sh -c` on the
+  same one-tick-debounced height change as the resize wire, asynchronously
+  and with failures ignored — the mux-agnostic hook a tmux floating pane
+  uses to `resize-pane` itself live, zero relaunch. The one-shot (popup)
+  host is unaffected: it keeps the resize wire, and never reads the env var.
 
 ### Changed
+
+- `jobs`: the resize wire, amended for the popup host's blink (spec §6 rev
+  2026-08-16). The action now carries the new height FIRST — `resize\t<h>`,
+  or `resize\t<h>\t<id>` with a selection — so the caller skips its own
+  re-measure round trip; `Outcome` grew a `Height int` field to carry it.
+  And the widget now exits BEFORE painting the divergent layout: the moment
+  a poll's rendered height first differs from `--launched-height`, `View()`
+  freezes at the frame already on screen and holds it there — through the
+  debounce's confirming tick and the final pre-Quit render — so no
+  post-divergence frame (not even a since-reverted mid-transition one) ever
+  reaches the popup; a revert back to matching before confirmation
+  unfreezes and resumes live rendering.
 
 - `jobs`: the live-session layout contract — the gutter is title-aligned (no
   margin of its own: single task is border-inset + 2 spaces + icon directly,
