@@ -173,3 +173,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clamps to a plain `100%`, no decimal, so `99.9%` (5 cells) is the widest
   possible percent text and a task crossing into 100 never widens the
   shared bars or trips a false ratchet shrink.
+- `jobs`: `renderBar`'s right cap could go missing again, this time at the
+  OTHER boundary — a task short of done (e.g. `99.9%`, or any `pct` at or
+  above `100-50/barW`) could round UP to `filled==barW` on a narrow-enough
+  shared/ratcheted bar, and the `filled>=barW` branch folded that into the
+  100%-solid-fill case, rendering it visually indistinguishable from done
+  with no right cap at all — the exact bug class the earlier 0%-side fix
+  (above) closed, just mirrored: at `barW=1`, round-half-up already
+  collapses any `pct>=50` into "looks finished." The branch now switches on
+  `pct>=100` instead, and the default (partial) branch reserves one cell
+  for the right cap by clamping `filled` to at most `barW-1` — no `pct<100`
+  bar can ever render as solid fill. A render-level regression matrix
+  (`TestRenderRightCapSurvivesOverflowAndClamp`) pins the fix across
+  overflow window position (first/middle/last visible), natural vs.
+  ratchet-clamped shared width, and both frame modes.
+- `jobs --follow` (the pane-host, long-lived mode): the bubbletea inline
+  (non-altscreen) renderer let any transient frame taller than the host
+  pane scroll the pane's own pty, and tmux's floating-pane redraw then
+  smeared the scrolled-out content back into view on the next repaint —
+  live-observed as garbage lines accumulating after repeated
+  scroll/dismiss/reopen cycles. Follow now renders into the alternate
+  screen buffer (`tea.View.AltScreen`); one-shot (the popup host) is
+  unchanged — it stays inline, same as every other troupe dialog widget.
+  Verified on a scratch tmux socket: the pre-fix inline build pushed over
+  120k lines into an 8-row pane's scrollback history within ~2.5s of
+  --follow polling (the pty-scroll signature); the altscreen build added
+  zero. Additionally, Follow's displayed frame is now clamped to at most
+  the model's last-known pane height (`m.hookHeight`, the same baseline
+  `TROUPE_RESIZE_CMD`'s debounce already tracks) — the render used for the
+  resize-hook's own height-change detection stays unclamped, only the
+  frame actually painted is capped — so no follow-mode frame can exceed
+  the pane's last-known size even in the one tick between a content change
+  landing and the resize hook catching up.

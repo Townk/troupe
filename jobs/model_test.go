@@ -806,3 +806,111 @@ func splitLinesForTest(s string) []string {
 	}
 	return append(lines, s[start:])
 }
+
+// --- altscreen mode wiring + transient-height clamp (defect 2, pane-host
+// pty-scroll fix) ------------------------------------------------------------
+
+// TestModelViewAltScreenModeWiring pins the mode split: Follow (the
+// long-lived pane host) must render into the alternate screen buffer, so a
+// frame taller than the pane can never scroll the pane's own pty and leak
+// into whatever tmux was showing underneath it; one-shot (the popup host,
+// unchanged) must NOT — it stays inline, exactly as every other troupe
+// dialog widget renders (dialog/*.go never sets AltScreen either).
+func TestModelViewAltScreenModeWiring(t *testing.T) {
+	root := t.TempDir()
+	writeJobDir(t, root, "a", `{"title":"a"}`, "1 0 working", false)
+
+	oneShot := newModel(Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50})
+	if v := oneShot.View(); v.AltScreen {
+		t.Error("one-shot (popup host) must not set AltScreen — it stays inline, unchanged")
+	}
+
+	follow := newModel(Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50, Follow: true})
+	if v := follow.View(); !v.AltScreen {
+		t.Error("Follow (pane host) must set AltScreen")
+	}
+}
+
+// TestModelFollowTransientFrameClampedToKnownHeight is the transient-clamp
+// regression (defect 2's second half): between a content change (here, a
+// new job appearing) and the ResizeCmd hook actually landing (two-tick
+// debounce), the model's underlying render legitimately grows taller — but
+// the DISPLAYED content (View().Content) must never exceed m.hookHeight,
+// the one height value the model actually knows it last told (or was
+// constructed against). The model's own height() (used for the hook's
+// height-change detection) must stay unclamped throughout, or the debounce
+// would never see the divergence and the hook would never fire.
+func TestModelFollowTransientFrameClampedToKnownHeight(t *testing.T) {
+	root := t.TempDir()
+	writeJobDir(t, root, "a", `{"title":"a"}`, "1 0 working", false)
+	o := Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50, Follow: true, ResizeCmd: "irrelevant %h %w"}
+	m := newModel(o)
+	baseline := m.hookHeight
+	if rows := strings.Count(m.View().Content, "\n") + 1; rows != baseline {
+		t.Fatalf("initial displayed rows = %d, want %d (== hookHeight, unclamped)", rows, baseline)
+	}
+
+	// A second job grows the frame by 3 rows (one entry) — a genuine,
+	// legitimate content change, not a bug in Render/entryLines.
+	writeJobDir(t, root, "b", `{"title":"b"}`, "1 0 working", false)
+	taller := Measure(Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50})
+	if taller <= baseline {
+		t.Fatalf("test fixture must grow the frame; taller=%d baseline=%d", taller, baseline)
+	}
+
+	// First divergent poll (debounced: the hook has not fired yet, so
+	// hookHeight is still the OLD baseline) — the underlying render already
+	// reflects the new, taller content (so the hook's next tick can detect
+	// and confirm the divergence), but the DISPLAYED frame must stay
+	// clamped to the old, still-current pane height.
+	m2, _ := m.Update(pollTickMsg{})
+	m = m2.(model)
+	if m.hookHeight != baseline {
+		t.Fatalf("hookHeight moved before the hook fired: got %d, want unchanged %d", m.hookHeight, baseline)
+	}
+	if gotUnclamped := strings.Count(m.render(), "\n") + 1; gotUnclamped != taller {
+		t.Fatalf("m.render() (unclamped, feeds the hook debounce) = %d rows, want %d", gotUnclamped, taller)
+	}
+	if gotDisplayed := strings.Count(m.View().Content, "\n") + 1; gotDisplayed != baseline {
+		t.Errorf("transient frame: View().Content = %d rows, want clamped to %d (the last known pane height) even though the real content is %d rows tall",
+			gotDisplayed, baseline, taller)
+	}
+
+	// Second (confirming) poll: the hook fires, hookHeight moves to the new
+	// height, and the displayed content is now allowed to render at its
+	// full, un-clamped height.
+	m2, _ = m.Update(pollTickMsg{})
+	m = m2.(model)
+	if m.hookHeight != taller {
+		t.Fatalf("hookHeight after the confirming poll = %d, want %d", m.hookHeight, taller)
+	}
+	if gotDisplayed := strings.Count(m.View().Content, "\n") + 1; gotDisplayed != taller {
+		t.Errorf("after the hook catches up, View().Content = %d rows, want the full %d (no longer clamped)", gotDisplayed, taller)
+	}
+}
+
+// TestClampToKnownHeight pins the helper directly: truncate to at most
+// maxRows lines, dropping any excess from the bottom; maxRows<=0 means "no
+// known height yet" and must pass content through unchanged rather than
+// blanking the screen.
+func TestClampToKnownHeight(t *testing.T) {
+	content := "a\nb\nc\nd"
+	tests := []struct {
+		name    string
+		maxRows int
+		want    string
+	}{
+		{"under the limit: unchanged", 10, "a\nb\nc\nd"},
+		{"exactly the limit: unchanged", 4, "a\nb\nc\nd"},
+		{"over the limit: truncated from the bottom", 2, "a\nb"},
+		{"zero: no known height yet, unchanged", 0, "a\nb\nc\nd"},
+		{"negative: treated the same as zero, unchanged", -1, "a\nb\nc\nd"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := clampToKnownHeight(content, tt.maxRows); got != tt.want {
+				t.Errorf("clampToKnownHeight(_, %d) = %q, want %q", tt.maxRows, got, tt.want)
+			}
+		})
+	}
+}

@@ -359,9 +359,49 @@ func (m model) View() tea.View {
 		// diverged) content.
 		content = m.frozenView
 	}
+	if m.opts.Follow {
+		// Transient-clamp (defect 2, pane-host pty-scroll fix): Follow never
+		// freezes like one-shot does — it keeps rendering live and lets the
+		// HOST pane resize via ResizeCmd instead — but that leaves a gap
+		// between a content change (e.g. a job list growing) and the resize
+		// hook actually landing. In that gap the bubbletea inline renderer
+		// would happily emit a frame taller than the pane, which scrolls
+		// the pane's own pty and leaves garbage smeared behind on tmux's
+		// floating-pane redraw. m.hookHeight is the model's own record of
+		// what it last told (or, before any hook fires, was constructed
+		// against) the pane's height to be — the one height value it
+		// actually knows, as opposed to the terminal's real current size,
+		// which the model never observes directly. Clamping the DISPLAYED
+		// content to at most that many rows (never m.render()'s own
+		// unclamped return, which the height()/hook-debounce bookkeeping
+		// above still needs unclamped to detect the growth in the first
+		// place) guarantees no follow-mode frame ever exceeds the last
+		// known pane height, even for the one tick between the change
+		// landing and the hook's resize catching up.
+		content = clampToKnownHeight(content, m.hookHeight)
+	}
 	v := tea.NewView(content)
+	v.AltScreen = m.opts.Follow
 	v.KeyboardEnhancements = tea.KeyboardEnhancements{ReportAllKeysAsEscapeCodes: true}
 	return v
+}
+
+// clampToKnownHeight truncates content to at most maxRows lines, dropping
+// any excess from the bottom — Follow mode's transient-overflow guard
+// (defect 2): never emit more rows than the smaller of (content, the last
+// known pane height). maxRows<=0 (no known height yet — shouldn't happen
+// once a model is constructed, since hookHeight is seeded at construction)
+// is treated as "no clamp", returning content unchanged rather than
+// producing an empty frame.
+func clampToKnownHeight(content string, maxRows int) string {
+	if maxRows <= 0 {
+		return content
+	}
+	lines := strings.Split(content, "\n")
+	if len(lines) <= maxRows {
+		return content
+	}
+	return strings.Join(lines[:maxRows], "\n")
 }
 
 // runResizeHook is the seam Update calls to build the ResizeCmd hook

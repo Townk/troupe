@@ -152,17 +152,33 @@ func gaugeStyle(t dialog.Theme) lipgloss.Style {
 // partial fill (0% keeps the left cap and drops the right; 100% drops both
 // and is solid fill; spec §6).
 //
-// The branch below switches on pct itself, NOT on the rounded filled cell
-// count (the bug this comment guards against): a task that just started
-// (e.g. 0.4%) can round DOWN to filled==0 on a narrow-enough shared/
-// ratcheted bar — filled==0 does not mean pct==0. Switching on filled used
-// to fold that "just started, no cell filled yet" state into the 0% branch,
-// silently dropping the right cap the instant a task moved off
-// indeterminate/0% but before its first cell rounded up. pct<=0 alone
-// identifies the true 0%/indeterminate case; any pct>0 always takes the
-// default branch below and gets its right cap, even at filled==0 (fill*0 +
-// baseline + one right cap, landing the cap in the bar's last column same
-// as any other partial fill).
+// BOTH boundary branches below switch on pct itself, NOT on the rounded
+// filled cell count (the bug this comment guards against, on both ends):
+//
+//   - A task that just started (e.g. 0.4%) can round DOWN to filled==0 on a
+//     narrow-enough shared/ratcheted bar — filled==0 does not mean pct==0.
+//     Switching on filled used to fold that "just started, no cell filled
+//     yet" state into the 0% branch, silently dropping the right cap the
+//     instant a task moved off indeterminate/0% but before its first cell
+//     rounded up. pct<=0 alone identifies the true 0%/indeterminate case.
+//
+//   - Symmetrically, a task short of done (e.g. 99.9%, or anything >=
+//     100-50/barW) can round UP to filled==barW on that same narrow/
+//     ratcheted bar — filled==barW does not mean pct>=100. The regression
+//     this guards against: switching on `filled >= barW` folded that
+//     "nearly but not actually done" state into the 100% branch, silently
+//     rendering it as indistinguishable solid fill with NO right cap —
+//     exactly the missing-cap defect, just at the opposite edge, and worse
+//     the smaller barW gets (round-half-up means barW==1 already collapses
+//     any pct>=50 into solid fill). pct>=100 alone identifies the true
+//     100%/done case; every pct<100 always takes the default branch below
+//     and gets its right cap, clamping filled to at most barW-1 so there is
+//     always one cell left for it (fill*(barW-1) + 0 baseline + one right
+//     cap, in the extreme) — the bar never LOOKS finished before it is.
+//
+// Any pct>0 (below 100) always takes the default branch and gets its right
+// cap, even at filled==0 (fill*0 + baseline + one right cap, landing the
+// cap in the bar's last column same as any other partial fill).
 func renderBar(pct float64, barW int, t dialog.Theme) string {
 	if barW <= 0 {
 		return ""
@@ -178,9 +194,12 @@ func renderBar(pct float64, barW int, t dialog.Theme) string {
 			return gauge.Render(string(barCapLeft))
 		}
 		return gauge.Render(string(barCapLeft) + strings.Repeat(string(barBaseGlyph), barW-1))
-	case filled >= barW:
+	case pct >= 100:
 		return gauge.Render(strings.Repeat(string(barFillGlyph), barW))
 	default:
+		if filled > barW-1 {
+			filled = barW - 1 // reserve one cell for the right cap — never let a sub-100% pct render as solid fill
+		}
 		baseline := barW - filled - 1
 		return gauge.Render(strings.Repeat(string(barFillGlyph), filled) +
 			strings.Repeat(string(barBaseGlyph), baseline) + string(barCapRight))

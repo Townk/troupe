@@ -82,6 +82,35 @@ func TestRenderBar(t *testing.T) {
 			pct:  0.4, barW: 1,
 			want: string(barCapRight),
 		},
+		// --- regression (defect 1, symmetric to the above): a nearly-but-
+		// not-actually-done task's right cap (round(pct/100*barW) rounding
+		// UP to filled==barW on a narrow-enough shared/ratcheted bar) must
+		// not be mistaken for pct>=100 — the old `filled >= barW` branch
+		// folded this into the solid-fill/no-caps case, making a task at
+		// e.g. 99.9% visually indistinguishable from done the moment its
+		// bar got clamped small enough. Any pct<100 still gets its right
+		// cap, reserving one cell for it even when that means the filled
+		// count itself must shrink by one from what raw rounding would say.
+		{
+			name: "nearly-done: barW=1 with any pct<100 is just the right cap (never solid, never done-looking)",
+			pct:  99.9, barW: 1, // round(0.999)=1=barW -> would misfire into solid fill
+			want: string(barCapRight),
+		},
+		{
+			name: "nearly-done: barW=1 at exactly 50% still isn't done (round-half-up would also misfire)",
+			pct:  50.0, barW: 1, // round(0.5)=1=barW under Go's round-half-away-from-zero
+			want: string(barCapRight),
+		},
+		{
+			name: "nearly-done: 99.9% rounds up to fill the whole bar under a ratcheted bar, right cap still shows",
+			pct:  99.9, barW: 10, // round(9.99)=10=barW -> reserve one cell: 9 fill, 0 baseline, 1 cap
+			want: strings.Repeat(string(barFillGlyph), 9) + string(barCapRight),
+		},
+		{
+			name: "true 100% at barW=1 is still solid fill, no caps at all (the boundary this fix must not blur)",
+			pct:  100.0, barW: 1,
+			want: string(barFillGlyph),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -886,5 +915,72 @@ func TestGaugeStyleAppliesOverride(t *testing.T) {
 	// The default green must NOT leak through once overridden.
 	if defaultSGR := fgRGBTriplet(theme.Green); strings.Contains(barRow, defaultSGR) || strings.Contains(underEdgeRow, defaultSGR) {
 		t.Error("override in play but the default green SGR still appears — override didn't fully replace it")
+	}
+}
+
+// TestRenderRightCapSurvivesOverflowAndClamp is the render-level regression
+// matrix for defect 1 (right cap missing again): every combination of
+// window position (first/middle/last visible), overflow (5 jobs against
+// maxVisible=3), and shared bar width (natural vs ratchet-clamped down to
+// barW=1, the extreme that provoked both the 38951d7 near-0% regression and
+// its near-100% mirror this fix closes) must still land the cap the
+// renderBar contract promises for each entry's own pct — decoded straight
+// off the real Render() output, not just renderBar in isolation, so any
+// hole in the window/column plumbing (not just renderBar's own switch)
+// would show up here too. jobsList mixes every boundary state in one frame:
+// indeterminate, 0%, a "just started" pct that rounds DOWN to 0 filled
+// cells, a "nearly done" pct that rounds UP to filled==barW under clamp,
+// and true 100% — cycled across cursor positions so each state visits the
+// window's first, middle, and last visible row in turn.
+func TestRenderRightCapSurvivesOverflowAndClamp(t *testing.T) {
+	th := dialog.DefaultTheme()
+	resolver := testResolver()
+	percents := []float64{-1, 0, 0.4, 99.9, 100}
+	const width = 50
+
+	for _, frameless := range []bool{false, true} {
+		for _, bw := range []int{0, 1, 3} { // 0=natural; 1/3=ratchet-clamped
+			for cursor := 0; cursor < len(percents); cursor++ {
+				name := fmt.Sprintf("frameless=%v/barWidth=%d/cursor=%d", frameless, bw, cursor)
+				t.Run(name, func(t *testing.T) {
+					jobsList := make([]Job, len(percents))
+					for i, p := range percents {
+						jobsList[i] = Job{ID: fmt.Sprintf("j%d", i), Title: "t", Percent: p}
+					}
+
+					innerW := innerWidth(width, frameless)
+					c, start, end, _, _ := resolveCols(jobsList, cursor, innerW)
+					if bw > 0 && bw < c.barW {
+						c.barW = bw
+					}
+
+					plain := strip(Render(jobsList, cursor, width, th, resolver, bw, frameless))
+					lines := strings.Split(plain, "\n")
+					var barRows []string
+					for _, l := range lines {
+						if strings.ContainsRune(l, barFillGlyph) || strings.ContainsRune(l, barCapLeft) || strings.ContainsRune(l, barCapRight) {
+							barRows = append(barRows, l)
+						}
+					}
+					if len(barRows) != end-start {
+						t.Fatalf("got %d bar rows, want %d (window [%d,%d))", len(barRows), end-start, start, end)
+					}
+					for row, i := 0, start; i < end; row, i = row+1, i+1 {
+						pct := jobsList[i].Percent
+						wantBar := strip(renderBar(pct, c.barW, th))
+						if !strings.Contains(barRows[row], wantBar) {
+							t.Errorf("job idx=%d pct=%v (window row %d, barW=%d): rendered row does not contain the exact renderBar output\n row:  %q\n want substring: %q",
+								i, pct, row, c.barW, barRows[row], wantBar)
+						}
+						hasRight := strings.ContainsRune(barRows[row], barCapRight)
+						wantRight := pct > 0 && pct < 100
+						if hasRight != wantRight {
+							t.Errorf("job idx=%d pct=%v (window row %d, barW=%d): right cap present=%v, want %v\n row: %q",
+								i, pct, row, c.barW, hasRight, wantRight, barRows[row])
+						}
+					}
+				})
+			}
+		}
 	}
 }
