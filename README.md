@@ -81,7 +81,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	if !result.Affirmative {
+	if result.Cancelled || result.Value != "yes" {
 		os.Exit(1)
 	}
 }
