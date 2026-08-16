@@ -37,13 +37,13 @@ troupe --version
 
 ### Shell completion & man pages
 
-The binary installs its own — rendered at runtime from the same registry
-the help text comes from, so they always match the installed version:
+Zsh completion and man pages are bundled in release archives. Install them
+from the checked-in artifacts:
 
-```sh
-troupe completion install   # _troupe          → ~/.local/share/zsh/site-functions
-troupe man install          # troupe.1         → ~/.local/share/man/man1
-```
+- **Completion:** Copy `completions/_troupe` onto a directory in your `fpath`
+  (e.g., `~/.local/share/zsh/site-functions`).
+- **Man page:** Copy `docs/man/troupe.1` into a `man1` directory on your
+  `MANPATH` (e.g., `~/.local/share/man/man1`).
 
 ## Widgets
 

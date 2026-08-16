@@ -73,7 +73,7 @@ brews:
       man1.install Dir["docs/man/*.1"]
       zsh_completion.install "completions/_troupe"
     test: |
-      assert_match version.to_s, shell_output("#{bin}/troupe version")
+      assert_match version.to_s, shell_output("#{bin}/troupe --version")
 
 changelog:
   sort: asc
