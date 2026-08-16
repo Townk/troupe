@@ -1,0 +1,152 @@
+# troupe — a troupe of terminal widgets
+
+**Date:** 2026-08-15
+**Status:** Draft for review
+**Repo (new):** `github.com/Townk/troupe` — Go library + one `troupe` binary
+**Seeds:** ai-playbook's dialog subtree; custom-builds `pty-frame` + `tm-timeline`; the new jobs dashboard
+
+## 1. Charter
+
+A collection of themed TUI widgets for any terminal application: usable as
+**pure Go libraries** by Go programs, and as **subcommands of one `troupe`
+binary** by shell scripts. Widgets take the terminal stage on cue, play one
+scene (a dialog, a dashboard, a timeline, a framed child), hand back a
+result, and exit.
+
+Not in scope: application logic. The house pattern holds everywhere —
+*logic stays in the caller (shell or app); troupe renders and reflects.*
+
+## 2. Supersedes ADR-0009's "not a separate repo" clause
+
+ai-playbook's ADR-0009 retired the standalone `ai-assist-input` binary into
+that module and declared the `ask` binary ships from there, "NOT a separate
+repo". That reasoning held while ai-playbook was the only consumer. It no
+longer is: the widget set now serves at least three applications
+(ai-playbook, Terminal Time Machine's scrub UI, the job runner) and two
+languages of caller (Go, zsh). troupe's ADR-0001 records this supersession
+with that reason; ai-playbook gains a dependency on troupe and keeps
+`ai-playbook input` as a thin private wrapper (its float plumbing —
+`--out-fifo`/`--in-fifo`/`--history`/`--thinking` — stays private to
+ai-playbook, per its own ask spec).
+
+`ai-assist-input` and `ai-assist-pager` are ai-playbook's ancestors and are
+NOT folded — nothing is taken from them.
+
+## 3. Module layout (library-first)
+
+```
+github.com/Townk/troupe
+  theme/       palette, ParseHex/Darken/Bg-FgANSI, frame constants,
+               scrollbar/gauge primitives (promoted from ai-playbook's
+               internal/ui where they live private today)
+  dialog/      confirm/line/text/choose/form widgets + frame chrome +
+               KeyHint + measure machinery   (from ai-playbook pkg/dialog)
+  jobs/        the job-runner dashboard widget (NEW — §6)
+  frame/       titled-box compositor hosting a child TUI in a sub-pty
+               (from custom-builds/pty-frame)
+  timeline/    the tm scrub timeline pane (from custom-builds/tm-timeline)
+  internal/cli the troupe CLI layer (from internal/askcli + new verbs)
+  cmd/troupe/  thin main
+  cmd/docgen/  man + zsh completion generator (deterministic, diff-gated)
+```
+
+Deviation from ai-playbook's `pkg/` convention, deliberately: troupe is a
+library first, so widget packages sit at module root and import paths read
+`troupe/dialog`, `troupe/theme` — the charm style. The binary surface:
+
+```
+troupe confirm|line|text|choose|form   (ask's verbs, unchanged semantics)
+troupe jobs                            (§6)
+troupe frame -- CMD…                   (pty-frame's CLI, renamed)
+troupe timeline <session-dir>          (tm-timeline's CLI, renamed)
+```
+
+Exit codes keep ask's contract: 0 submit/affirmative · 1 confirm-negative ·
+130 cancel · 2 usage.
+
+## 4. Theming and env compatibility
+
+`--theme-*` flags with env fallbacks, precedence flag > env > default,
+set-but-empty wins (ask's documented behavior). Env prefix becomes
+`TROUPE_*`; every lookup falls back to the matching `ASK_*` name so existing
+exports (`theme::args`, `theme-common.zsh`) keep working until chezmoi
+migrates. The background-bleed discipline and `KeyHint` conventions are
+copied wholesale from `pkg/dialog` — not re-derived.
+
+## 5. Migration and compatibility (staged)
+
+- **v0.1 (unblocks the job runner):** dialogs + theme extracted verbatim
+  (imports rewritten; the five `climeta` escaping helpers inlined),
+  `troupe jobs` implemented, docgen/Makefile/goreleaser/CI mirrored from
+  ai-playbook (Apache-2.0, stdlib tests, golangci via `tool` directive,
+  `make check` gate, keepachangelog, gpg-signed conventional commits, no
+  AI trailers). An `ask` compatibility: chezmoi's Gofile pins
+  `troupe`; the `ask` pin stays until every shim migrates, then drops.
+- **v0.2:** `frame` + `timeline` fold-in; chezmoi's custom-builds/pty-frame
+  and tm-timeline retire; their zsh callers (zj pickers, backup-tm) rewire
+  to `troupe frame`/`troupe timeline`. Separate chezmoi phase with its own
+  Mode B (tm scrub is validated territory).
+- **ai-playbook:** swaps `pkg/dialog` for the troupe dependency, deletes
+  the four extracted directories, keeps `ai-playbook input` as wrapper.
+  Its own release cadence; not a blocker for v0.1.
+- **Not folded:** pinentry-ui (Rust — a someday rewrite candidate), the
+  zsh scaffolding (`mux_dialog`, `spin::`, input-common — they become
+  callers), `ai-assist-*` ancestors.
+
+## 6. The jobs dashboard widget (`troupe jobs`)
+
+The terminal twin of the Hammerspoon capsule stack, per the approved mocks.
+
+**Data:** read-only poll (~4 Hz) of the job-runner state dir
+(`--state-root`, default `${XDG_STATE_HOME:-~/.local/state}/jobs`): every
+dir with `meta.json` and no `result` is a live job; sidecar `progress` line
+`<epoch> <pct> <msg…>` (pct may be fractional; negative = indeterminate).
+The schema is owned by the chezmoi silo map; troupe documents it as a
+consumer.
+
+**Icons:** `meta.icon` `glyph:<nf-name>` resolved to a rune via the
+symbols database (`--symbols-db`, default
+`~/.local/share/fonts/nerd-font/symbols.db`; env `TROUPE_SYMBOLS_DB`),
+CGO-free sqlite (modernc.org/sqlite), cached per run; unresolvable or
+absent → a generic gear glyph. `swatch:`/SVG specs render the gear (GUI-only
+forms).
+
+**Layout (≤17 rows total, shrink-to-fit):** frame chrome (▓▓▓ `Job runner`
+title + rule) then per job a 3-row entry —
+
+```
+      Tick 2 of 5                     ← msg (fallback: title), truncated
+  ➜  󰀡  ████████▔▔▔▔▔▔▔▔▔▔🭾  57.2%   ← cursor · icon · bar · percent
+      ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          ← under-rule
+```
+
+— bar `█` fill over `▔` baseline with `🭽`/`🭾` caps as mocked (0% keeps the
+left cap); percent `%.1f`. Cursor `➜` and the `↑↓ navigate` hint appear only
+with ≥2 jobs. Overflow: centered `􏁷`/`􏁸` rows when jobs exceed the window;
+centered scroll window (choose's `windowBounds` logic). Footer via KeyHint:
+`󱊷 dismiss · 󰘴 C cancel · 󰌑 logs` (+ `↑↓ navigate` when ≥2). No elapsed
+time; no log tail.
+
+**Interaction (renderer emits, caller orchestrates):**
+
+| Key | Behavior |
+|---|---|
+| `↑`/`↓` (`j`/`k`) | move cursor |
+| `ESC` / `q` | exit 0, empty stdout (dismissed) |
+| `Ctrl+C` | exit 0, stdout `cancel\t<id>` (the selected job) |
+| `Enter` | exit 0, stdout `logs\t<id>` |
+| (last job finishes) | brief completed state (~1s), exit 0, stdout `empty` |
+
+`--measure` prints the rendered height for the current job count (float
+sizing), like its dialog siblings.
+
+The caller (the chezmoi driver, spec'd in the job-runner document §6 rev 3)
+owns the confirm dialog, the actual cancel, the log tab, and every re-launch.
+
+## 7. Testing
+
+stdlib-only, table-driven, rendered-string assertions (the house style);
+pure layout functions (bar, entry, window math) unit-tested exhaustively
+against the mock strings; a fake state-dir fixture drives poll/refresh
+tests; `hasTTY`/runner seams as function variables. `make check` green is
+the gate for every commit.

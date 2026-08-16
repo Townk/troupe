@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+# One in-flight run per ref: a force-push or rapid successive pushes cancel the
+# superseded run instead of queueing behind it.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: build / vet / test (race)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false # per-job cache below (setup-go's shared key thrashes across jobs)
+
+      - name: Go caches (per-job key)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-${{ github.job }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-${{ github.job }}-
+
+      - name: Tidy check
+        # The module files must be tidy as committed (goreleaser's tidy hook was
+        # dropped in favor of this explicit gate — a release must never rewrite
+        # go.mod behind the tag's back).
+        run: go mod tidy -diff
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Docs freshness (man pages + completions match the registry)
+        run: make docs-check
+
+      - name: Test (race + coverage)
+        run: go test -race -timeout 20m -coverprofile=coverage.out ./...
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v4
+        with:
+          files: coverage.out
+          fail_ci_if_error: false
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  lint:
+    name: golangci-lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false # per-job cache below
+
+      - name: Go caches (per-job key)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-${{ github.job }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-${{ github.job }}-
+
+      - name: golangci-lint
+        # `make lint` runs the go.mod tool-directive pin (`go tool
+        # golangci-lint`), so the linter is built with the repo's Go toolchain
+        # and CI stays identical to the local gate.
+        run: make lint
+
+  build-macos:
+    # Releases are darwin-first while CI is ubuntu — a cheap macOS build+vet
+    # catches darwin-only breakage before a release does. Tests stay on
+    # ubuntu: the macOS runner minutes are 10x.
+    name: build / vet (macOS)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false # per-job cache below
+
+      - name: Go caches (per-job key)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/Library/Caches/go-build
+          key: ${{ runner.os }}-go-${{ github.job }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-${{ github.job }}-
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
