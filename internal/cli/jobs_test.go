@@ -2,6 +2,7 @@ package cli
 
 import (
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/Townk/troupe/dialog"
 	"github.com/Townk/troupe/jobs"
+	"github.com/Townk/troupe/theme"
 )
 
 // stubJobsWidget installs a runJobsWidget seam that records the invocation
@@ -203,5 +205,44 @@ func TestJobsMeasureNeedsNoTTY(t *testing.T) {
 	code, out, _ := runTroupe("jobs", "--measure", "--state-root", t.TempDir())
 	if code != exitOK || strings.TrimSpace(out) == "" {
 		t.Errorf("measure code=%d out=%q", code, out)
+	}
+}
+
+// --- --theme-gauge / TROUPE_THEME_GAUGE: F2's live green-vs-yellow compare -
+
+// TestJobsThemeGaugeEnvReachesRenderer proves TROUPE_THEME_GAUGE isn't just
+// wired into the flag table (that's covered generically by the shared
+// lookupThemeEnv/registerTheme machinery, exercised per-flag via
+// theme-accent in TestThemeEnvPrecedence) but actually reaches the jobs
+// widget: the env override lands on the jobs.Options the CLI hands to the
+// renderer, AND jobs.Render, given that exact Theme, paints the bar in the
+// overridden color — the live "compare green vs yellow" the user wants,
+// verified without a TTY.
+func TestJobsThemeGaugeEnvReachesRenderer(t *testing.T) {
+	const yellow = "#ffff00" // stand-in for "yellow" in the live compare
+	t.Setenv("TROUPE_THEME_GAUGE", yellow)
+
+	got := stubJobsWidget(t, jobs.Outcome{}, nil)
+	if code, _, _ := runTroupe("jobs"); code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if got.Theme.Gauge != yellow {
+		t.Fatalf("Theme.Gauge = %q, want the TROUPE_THEME_GAUGE override %q", got.Theme.Gauge, yellow)
+	}
+
+	jobsList := []jobs.Job{{ID: "a", Title: "Sync repo", Percent: 57.2, Icon: "glyph:tick"}}
+	rendered := jobs.Render(jobsList, 0, dialog.FloatWidthDefault, got.Theme, jobs.NewStaticResolver(nil))
+	// The RGB triplet, not the full "\x1b[38;2;R;G;Bm" sequence: gaugeStyle
+	// also carries a Background (Mantle bleed-guard), so fg+bg combine into
+	// one SGR whose fg segment continues into "48;2;..." rather than ending
+	// in 'm' — matching the triplet is robust to that combination.
+	r, g, b := theme.ParseHex(yellow)
+	wantSGR := fmt.Sprintf("38;2;%d;%d;%d", r, g, b)
+	if !strings.Contains(rendered, wantSGR) {
+		t.Fatalf("jobs.Render with the env-overridden Theme must paint the bar in %q; rendered = %q", wantSGR, rendered)
+	}
+	gr, gg, gb := theme.ParseHex(theme.Green)
+	if defaultSGR := fmt.Sprintf("38;2;%d;%d;%d", gr, gg, gb); strings.Contains(rendered, defaultSGR) {
+		t.Error("env override in play but the default green SGR still appears in the render")
 	}
 }

@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   current live-job count. `dialog.RenderFrame`/`dialog.InnerWidth` are new
   small exports so jobs reuses the exact frame chrome and background-bleed
   discipline instead of duplicating it.
+- `--theme-gauge`/`TROUPE_THEME_GAUGE` (`ASK_THEME_GAUGE` fallback): the
+  color the jobs bar apparatus — fill, baseline caps, and the bar's
+  bottom-edge rule — renders in, added to the shared theme flag table
+  (docgen man/completion coverage included). Defaults to the theme's
+  Catppuccin green.
 
 ### Fixed
 
@@ -63,3 +68,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which `jobs` doesn't. Both now match `troupe jobs -h`/the man page's FLAGS
   section: the tagline lists `jobs`, and the cross-cutting line calls out
   the `jobs` exception.
+- `jobs`: each entry's row 3 was rendering as a full-width divider — the
+  Muted color, spanning the entire content width and bleeding out under the
+  percent field — instead of the bar's own bottom frame edge. It's now
+  exactly the bar's columns (same width and left offset as row 2's bar
+  segment), painted in the gauge hue rather than Muted. The bar's fill,
+  baseline, both caps, and this bottom edge now all share one gauge style
+  (`--theme-gauge`), instead of the previous fill/baseline+caps color split.

@@ -61,6 +61,7 @@ var themeFields = []themeField{
 	{"theme-button-sel-bg", "selected button bg (hex)", func(t *dialog.Theme) *string { return &t.ButtonSelBg }},
 	{"theme-button-sel-fg", "selected button fg (hex)", func(t *dialog.Theme) *string { return &t.ButtonSelFg }},
 	{"theme-scroll-thumb", "scroll thumb color (hex)", func(t *dialog.Theme) *string { return &t.ScrollThumb }},
+	{"theme-gauge", "jobs bar fill/caps/under-edge color (hex)", func(t *dialog.Theme) *string { return &t.Gauge }},
 }
 
 // registerTheme binds the --theme-* flags onto fs with TROUPE_*/ASK_* env

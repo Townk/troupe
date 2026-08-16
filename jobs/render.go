@@ -94,6 +94,17 @@ func seg(fg, text string) string {
 		Render(text)
 }
 
+// gaugeStyle is the single style the whole bar apparatus renders with: fill,
+// baseline, both caps, and the bar's bottom-edge rule (entryLines' row 3)
+// all share this one style object, so one hue — default the theme's
+// Catppuccin green, live-overridable via --theme-gauge/TROUPE_THEME_GAUGE —
+// covers the entire gauge with no per-segment color split.
+func gaugeStyle(t dialog.Theme) lipgloss.Style {
+	return lipgloss.NewStyle().
+		Foreground(lipgloss.Color(t.Gauge)).
+		Background(lipgloss.Color(theme.Mantle))
+}
+
 // renderBar draws one bar: fill over baseline, with the left cap shown only
 // at 0%/indeterminate (no known fill) and the right cap shown for any
 // partial fill (0% keeps the left cap and drops the right; 100% drops both
@@ -102,6 +113,7 @@ func renderBar(pct float64, barW int, t dialog.Theme) string {
 	if barW <= 0 {
 		return ""
 	}
+	gauge := gaugeStyle(t)
 	filled := 0
 	if pct >= 0 {
 		filled = int(math.Round(pct / 100 * float64(barW)))
@@ -109,15 +121,15 @@ func renderBar(pct float64, barW int, t dialog.Theme) string {
 	switch {
 	case filled <= 0:
 		if barW == 1 {
-			return seg(t.Rule, string(barCapLeft))
+			return gauge.Render(string(barCapLeft))
 		}
-		return seg(t.Rule, string(barCapLeft)+strings.Repeat(string(barBaseGlyph), barW-1))
+		return gauge.Render(string(barCapLeft) + strings.Repeat(string(barBaseGlyph), barW-1))
 	case filled >= barW:
-		return seg(t.Accent, strings.Repeat(string(barFillGlyph), barW))
+		return gauge.Render(strings.Repeat(string(barFillGlyph), barW))
 	default:
 		baseline := barW - filled - 1
-		return seg(t.Accent, strings.Repeat(string(barFillGlyph), filled)) +
-			seg(t.Rule, strings.Repeat(string(barBaseGlyph), baseline)+string(barCapRight))
+		return gauge.Render(strings.Repeat(string(barFillGlyph), filled) +
+			strings.Repeat(string(barBaseGlyph), baseline) + string(barCapRight))
 	}
 }
 
@@ -184,11 +196,13 @@ func entryLines(j Job, isHL bool, c cols, innerW int, t dialog.Theme, resolver I
 	b.WriteString(seg(t.Text, strings.Repeat(" ", gapW)))
 	b.WriteString(seg(t.Text, padLeft(formatPercent(j.Percent), percentFieldW)))
 
-	// Row 3: under-rule, spanning from the same indent to the content edge.
-	ruleW := innerW - c.prefixW
+	// Row 3: the bar's own bottom frame edge — exactly the bar's columns
+	// (same width and left offset as row 2's bar segment, in the gauge hue),
+	// not the full content width; it must not reach under the percent field
+	// (F1: this is the bar's frame, not a screen divider).
 	var ruleRow string
-	if ruleW > 0 {
-		ruleRow = indent + seg(t.Muted, strings.Repeat(string(barBaseGlyph), ruleW))
+	if c.barW > 0 {
+		ruleRow = indent + gaugeStyle(t).Render(strings.Repeat(string(barBaseGlyph), c.barW))
 	} else {
 		ruleRow = strings.TrimRight(indent, " ")
 	}

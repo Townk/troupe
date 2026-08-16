@@ -9,6 +9,7 @@ import (
 	"github.com/clipperhouse/displaywidth"
 
 	"github.com/Townk/troupe/dialog"
+	"github.com/Townk/troupe/theme"
 )
 
 var ansiRE = regexp.MustCompile("\x1b\\[[0-9;]*m")
@@ -107,7 +108,7 @@ func TestEntryLinesSingleNoCursor(t *testing.T) {
 	wantBar := strings.Repeat(" ", 2) + string(testIcon) + strings.Repeat(" ", 2) +
 		string(barCapLeft) + strings.Repeat(string(barBaseGlyph), 30) +
 		strings.Repeat(" ", 2) + "  0.0%"
-	wantRule := strings.Repeat(" ", 5) + strings.Repeat(string(barBaseGlyph), innerW-5)
+	wantRule := strings.Repeat(" ", 5) + strings.Repeat(string(barBaseGlyph), c.barW)
 
 	want := [3]string{wantMsg, wantBar, wantRule}
 	if got != want {
@@ -131,7 +132,7 @@ func TestEntryLinesMultiCursor(t *testing.T) {
 		string(testIcon) + strings.Repeat(" ", 2) +
 		strings.Repeat(string(barFillGlyph), 16) + strings.Repeat(string(barBaseGlyph), 11) + string(barCapRight) +
 		strings.Repeat(" ", 2) + " 57.2%"
-	wantRule0 := strings.Repeat(" ", 8) + strings.Repeat(string(barBaseGlyph), innerW-8)
+	wantRule0 := strings.Repeat(" ", 8) + strings.Repeat(string(barBaseGlyph), c.barW)
 
 	wantMsg1 := strings.Repeat(" ", 8) + "Fetching"
 	wantBar1 := strings.Repeat(" ", 2) + " " + strings.Repeat(" ", 2) +
@@ -309,11 +310,11 @@ func TestFooter(t *testing.T) {
 
 const goldenWidth = 57 // dialog.FloatWidthDefault — jobs' new default (I3)
 
-var goldenSingle = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Job runner                                       │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│       Sync repo                                       │\n│      🭽▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔    0.0%  │\n│       ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  │\n│  \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs                      │\n╰───────────────────────────────────────────────────────╯"
+var goldenSingle = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Job runner                                       │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│       Sync repo                                       │\n│    \uf00c  🭽▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔    0.0%  │\n│       ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│  \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs                      │\n╰───────────────────────────────────────────────────────╯"
 
-var goldenMulti = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Job runner                                       │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│          Tick 2 of 5                                  │\n│    ➜    ████████████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   57.2%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  │\n│          Fetching                                     │\n│         ████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   10.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  │\n│  ↑↓ navigate · \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs        │\n╰───────────────────────────────────────────────────────╯"
+var goldenMulti = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Job runner                                       │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│          Tick 2 of 5                                  │\n│    ➜  \uf00c  ████████████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   57.2%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│          Fetching                                     │\n│       \uf00c  ████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   10.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│  ↑↓ navigate · \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs        │\n╰───────────────────────────────────────────────────────╯"
 
-var goldenOverflow = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Job runner                                       │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                           \U0010f077                           │\n│          msg b                                        │\n│         ███████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   20.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  │\n│          msg c                                        │\n│    ➜    ███████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   30.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  │\n│          msg d                                        │\n│         ██████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   40.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  │\n│                           \U0010f078                           │\n│  ↑↓ navigate · \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs        │\n╰───────────────────────────────────────────────────────╯"
+var goldenOverflow = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Job runner                                       │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                           \U0010f077                           │\n│          msg b                                        │\n│       \uf00c  ███████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   20.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│          msg c                                        │\n│    ➜  \uf00c  ███████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   30.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│          msg d                                        │\n│       \uf00c  ██████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   40.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│                           \U0010f078                           │\n│  ↑↓ navigate · \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs        │\n╰───────────────────────────────────────────────────────╯"
 
 // rowWidths returns each line's display width (post-ANSI-strip).
 func rowWidths(plain string) []int {
@@ -453,5 +454,64 @@ func TestRowBudget(t *testing.T) {
 				t.Fatalf("n=%d cursor=%d: height=%d, want <=17", n, cursor, h)
 			}
 		}
+	}
+}
+
+// --- gauge color: one hue for the whole bar apparatus (F2), default green,
+// live-overridable via --theme-gauge/TROUPE_THEME_GAUGE. The full-frame
+// goldens above are unstyled (ANSI-stripped) by design, so the color
+// contract needs its own pin, asserting on the RAW (unstripped) output. ----
+
+// fgRGBTriplet returns the "38;2;R;G;B" SGR fragment a lipgloss Foreground
+// of hex renders — as a fragment, not the full "\x1b[...m" sequence, because
+// jobs' gaugeStyle also carries a Background (the Mantle bleed-guard), so
+// fg+bg are combined into one SGR whose fg segment ends in ';' (continuing
+// into "48;2;...") rather than 'm'; matching the raw triplet is robust to
+// that combination either way.
+func fgRGBTriplet(hex string) string {
+	r, g, b := theme.ParseHex(hex)
+	return fmt.Sprintf("38;2;%d;%d;%d", r, g, b)
+}
+
+// TestGaugeStyleDefaultsToThemeGreen: DefaultTheme's Gauge is the theme
+// package's Catppuccin green constant, and that is the color the bar
+// actually renders with when no override is in play.
+func TestGaugeStyleDefaultsToThemeGreen(t *testing.T) {
+	th := dialog.DefaultTheme()
+	if th.Gauge != theme.Green {
+		t.Fatalf("DefaultTheme().Gauge = %q, want theme.Green (%q)", th.Gauge, theme.Green)
+	}
+	raw := renderBar(57.2, 28, th)
+	if want := fgRGBTriplet(theme.Green); !strings.Contains(raw, want) {
+		t.Fatalf("renderBar with the default theme must paint in theme.Green (%q), raw = %q", want, raw)
+	}
+}
+
+// TestGaugeStyleAppliesOverride: a live --theme-gauge/TROUPE_THEME_GAUGE
+// override (a distinct hex, standing in for "compare green vs yellow live")
+// reaches every part of the gauge — fill+caps (row 2's renderBar) and the
+// bar's bottom edge (row 3's under-rule, entryLines) — via the one shared
+// gaugeStyle, proving the plumbing from dialog.Theme.Gauge to the rendered
+// ANSI actually works end to end (not just that a struct field got set).
+func TestGaugeStyleAppliesOverride(t *testing.T) {
+	th := dialog.DefaultTheme()
+	th.Gauge = "#ffff00" // stand-in for a live green-vs-yellow comparison
+	wantSGR := fgRGBTriplet("#ffff00")
+
+	innerW := dialog.InnerWidth(50)
+	c := computeCols(innerW, false)
+	job := Job{Title: "Sync repo", Percent: 57.2, Icon: "glyph:tick"}
+	lines := entryLines(job, false, c, innerW, th, testResolver())
+
+	barRow, underEdgeRow := lines[1], lines[2]
+	if !strings.Contains(barRow, wantSGR) {
+		t.Errorf("bar row (fill/caps) missing the override color %q: %q", wantSGR, barRow)
+	}
+	if !strings.Contains(underEdgeRow, wantSGR) {
+		t.Errorf("under-edge row (the bar's bottom frame) missing the override color %q: %q", wantSGR, underEdgeRow)
+	}
+	// The default green must NOT leak through once overridden.
+	if defaultSGR := fgRGBTriplet(theme.Green); strings.Contains(barRow, defaultSGR) || strings.Contains(underEdgeRow, defaultSGR) {
+		t.Error("override in play but the default green SGR still appears — override didn't fully replace it")
 	}
 }

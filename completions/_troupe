@@ -41,7 +41,8 @@ _troupe_cmd_confirm() {
     '--theme-button-fg[unselected button fg (hex) (env TROUPE_THEME_BUTTON_FG, falls back to ASK_THEME_BUTTON_FG)]:hex:' \
     '--theme-button-sel-bg[selected button bg (hex) (env TROUPE_THEME_BUTTON_SEL_BG, falls back to ASK_THEME_BUTTON_SEL_BG)]:hex:' \
     '--theme-button-sel-fg[selected button fg (hex) (env TROUPE_THEME_BUTTON_SEL_FG, falls back to ASK_THEME_BUTTON_SEL_FG)]:hex:' \
-    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:'
+    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:' \
+    '--theme-gauge[jobs bar fill/caps/under-edge color (hex) (env TROUPE_THEME_GAUGE, falls back to ASK_THEME_GAUGE)]:hex:'
 }
 
 _troupe_cmd_line() {
@@ -69,7 +70,8 @@ _troupe_cmd_line() {
     '--theme-button-fg[unselected button fg (hex) (env TROUPE_THEME_BUTTON_FG, falls back to ASK_THEME_BUTTON_FG)]:hex:' \
     '--theme-button-sel-bg[selected button bg (hex) (env TROUPE_THEME_BUTTON_SEL_BG, falls back to ASK_THEME_BUTTON_SEL_BG)]:hex:' \
     '--theme-button-sel-fg[selected button fg (hex) (env TROUPE_THEME_BUTTON_SEL_FG, falls back to ASK_THEME_BUTTON_SEL_FG)]:hex:' \
-    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:'
+    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:' \
+    '--theme-gauge[jobs bar fill/caps/under-edge color (hex) (env TROUPE_THEME_GAUGE, falls back to ASK_THEME_GAUGE)]:hex:'
 }
 
 _troupe_cmd_text() {
@@ -97,7 +99,8 @@ _troupe_cmd_text() {
     '--theme-button-fg[unselected button fg (hex) (env TROUPE_THEME_BUTTON_FG, falls back to ASK_THEME_BUTTON_FG)]:hex:' \
     '--theme-button-sel-bg[selected button bg (hex) (env TROUPE_THEME_BUTTON_SEL_BG, falls back to ASK_THEME_BUTTON_SEL_BG)]:hex:' \
     '--theme-button-sel-fg[selected button fg (hex) (env TROUPE_THEME_BUTTON_SEL_FG, falls back to ASK_THEME_BUTTON_SEL_FG)]:hex:' \
-    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:'
+    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:' \
+    '--theme-gauge[jobs bar fill/caps/under-edge color (hex) (env TROUPE_THEME_GAUGE, falls back to ASK_THEME_GAUGE)]:hex:'
 }
 
 _troupe_cmd_choose() {
@@ -125,7 +128,8 @@ _troupe_cmd_choose() {
     '--theme-button-fg[unselected button fg (hex) (env TROUPE_THEME_BUTTON_FG, falls back to ASK_THEME_BUTTON_FG)]:hex:' \
     '--theme-button-sel-bg[selected button bg (hex) (env TROUPE_THEME_BUTTON_SEL_BG, falls back to ASK_THEME_BUTTON_SEL_BG)]:hex:' \
     '--theme-button-sel-fg[selected button fg (hex) (env TROUPE_THEME_BUTTON_SEL_FG, falls back to ASK_THEME_BUTTON_SEL_FG)]:hex:' \
-    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:'
+    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:' \
+    '--theme-gauge[jobs bar fill/caps/under-edge color (hex) (env TROUPE_THEME_GAUGE, falls back to ASK_THEME_GAUGE)]:hex:'
 }
 
 _troupe_cmd_form() {
@@ -151,7 +155,8 @@ _troupe_cmd_form() {
     '--theme-button-fg[unselected button fg (hex) (env TROUPE_THEME_BUTTON_FG, falls back to ASK_THEME_BUTTON_FG)]:hex:' \
     '--theme-button-sel-bg[selected button bg (hex) (env TROUPE_THEME_BUTTON_SEL_BG, falls back to ASK_THEME_BUTTON_SEL_BG)]:hex:' \
     '--theme-button-sel-fg[selected button fg (hex) (env TROUPE_THEME_BUTTON_SEL_FG, falls back to ASK_THEME_BUTTON_SEL_FG)]:hex:' \
-    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:'
+    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:' \
+    '--theme-gauge[jobs bar fill/caps/under-edge color (hex) (env TROUPE_THEME_GAUGE, falls back to ASK_THEME_GAUGE)]:hex:'
 }
 
 _troupe_cmd_jobs() {
@@ -174,7 +179,8 @@ _troupe_cmd_jobs() {
     '--theme-button-fg[unselected button fg (hex) (env TROUPE_THEME_BUTTON_FG, falls back to ASK_THEME_BUTTON_FG)]:hex:' \
     '--theme-button-sel-bg[selected button bg (hex) (env TROUPE_THEME_BUTTON_SEL_BG, falls back to ASK_THEME_BUTTON_SEL_BG)]:hex:' \
     '--theme-button-sel-fg[selected button fg (hex) (env TROUPE_THEME_BUTTON_SEL_FG, falls back to ASK_THEME_BUTTON_SEL_FG)]:hex:' \
-    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:'
+    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:' \
+    '--theme-gauge[jobs bar fill/caps/under-edge color (hex) (env TROUPE_THEME_GAUGE, falls back to ASK_THEME_GAUGE)]:hex:'
 }
 
 _troupe() {

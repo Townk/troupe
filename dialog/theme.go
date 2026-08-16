@@ -26,6 +26,7 @@ type Theme struct {
 	ButtonSelBg string
 	ButtonSelFg string
 	ScrollThumb string
+	Gauge       string // jobs bar apparatus: fill/baseline/caps/bottom edge
 }
 
 func defaultTheme() Theme {
@@ -45,6 +46,7 @@ func defaultTheme() Theme {
 		ButtonSelBg: "#656a83",
 		ButtonSelFg: "#ffffff",
 		ScrollThumb: "#7f849c",
+		Gauge:       theme.Green,
 	}
 }
 
