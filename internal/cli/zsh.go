@@ -41,8 +41,13 @@ func zshFlagMessage(f FlagSpec) string {
 // fallback, when the flag has one, so completion menus surface both.
 func zshFlagSpec(f FlagSpec) string {
 	desc := f.Summary
-	if f.Env != "" {
+	switch {
+	case f.Env != "" && f.LegacyEnv != "":
 		desc += " (env " + f.Env + ", falls back to " + f.LegacyEnv + ")"
+	case f.Env != "":
+		// A new env name with no `ask`-era ancestor (spec §4) — no ASK_*
+		// fallback to report.
+		desc += " (env " + f.Env + ")"
 	}
 	spec := "--" + f.Name + "[" + ZshEscapeBracket(desc) + "]"
 	if f.Arg != "" {
@@ -67,7 +72,7 @@ func zshCommandFunc(cmd Command) string {
 	for _, f := range cmd.Flags {
 		specs = append(specs, zshFlagSpec(f))
 	}
-	for _, f := range CrossCuttingFlags() {
+	for _, f := range cmd.crossCutting() {
 		specs = append(specs, zshFlagSpec(f))
 	}
 	for _, f := range ThemeFlags() {

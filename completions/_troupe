@@ -8,6 +8,7 @@ _troupe_commands() {
     'text:multi-line editor; the submitted value is printed to stdout'
     'choose:select from items; selection printed to stdout (--multi one per line)'
     'form:multi-field form from a JSON spec; key=value lines (or --json)'
+    'jobs:the job-runner dashboard; a selected action prints one line (empty on dismiss)'
   )
   _describe -t commands 'command' commands
 }
@@ -153,6 +154,29 @@ _troupe_cmd_form() {
     '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:'
 }
 
+_troupe_cmd_jobs() {
+  _arguments \
+    '--state-root[job-runner state directory (one subdir per job)]:dir:' \
+    '--symbols-db[Nerd Font symbols database for glyph\:<name> icon resolution (env TROUPE_SYMBOLS_DB)]:file:' \
+    '--width[pane width for measurement/sizing]:cols:' \
+    '--measure[print the rendered height for the current live-job count and exit (no TUI)]' \
+    '--theme-accent[title accent color (hex) (env TROUPE_THEME_ACCENT, falls back to ASK_THEME_ACCENT)]:hex:' \
+    '--theme-border[default border/focus color (hex) (env TROUPE_THEME_BORDER, falls back to ASK_THEME_BORDER)]:hex:' \
+    '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
+    '--theme-warning[warning variant color (hex) (env TROUPE_THEME_WARNING, falls back to ASK_THEME_WARNING)]:hex:' \
+    '--theme-base[dark fg for warning focused button (hex) (env TROUPE_THEME_BASE, falls back to ASK_THEME_BASE)]:hex:' \
+    '--theme-text[body text color (hex) (env TROUPE_THEME_TEXT, falls back to ASK_THEME_TEXT)]:hex:' \
+    '--theme-muted[hint words / comment color (hex) (env TROUPE_THEME_MUTED, falls back to ASK_THEME_MUTED)]:hex:' \
+    '--theme-rule[title rule / scroll track color (hex) (env TROUPE_THEME_RULE, falls back to ASK_THEME_RULE)]:hex:' \
+    '--theme-key[hint key-binding color (hex) (env TROUPE_THEME_KEY, falls back to ASK_THEME_KEY)]:hex:' \
+    '--theme-field-border[inner input box border (hex) (env TROUPE_THEME_FIELD_BORDER, falls back to ASK_THEME_FIELD_BORDER)]:hex:' \
+    '--theme-button-bg[unselected button bg (hex) (env TROUPE_THEME_BUTTON_BG, falls back to ASK_THEME_BUTTON_BG)]:hex:' \
+    '--theme-button-fg[unselected button fg (hex) (env TROUPE_THEME_BUTTON_FG, falls back to ASK_THEME_BUTTON_FG)]:hex:' \
+    '--theme-button-sel-bg[selected button bg (hex) (env TROUPE_THEME_BUTTON_SEL_BG, falls back to ASK_THEME_BUTTON_SEL_BG)]:hex:' \
+    '--theme-button-sel-fg[selected button fg (hex) (env TROUPE_THEME_BUTTON_SEL_FG, falls back to ASK_THEME_BUTTON_SEL_FG)]:hex:' \
+    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:'
+}
+
 _troupe() {
   local curcontext="$curcontext" state line
   typeset -A opt_args
@@ -181,6 +205,9 @@ _troupe() {
           ;;
         form)
           _troupe_cmd_form
+          ;;
+        jobs)
+          _troupe_cmd_jobs
           ;;
       esac
       ;;

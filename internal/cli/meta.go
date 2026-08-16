@@ -28,6 +28,25 @@ type Command struct {
 	Summary string
 	Args    string // positional-argument usage, e.g. `"Pick one" <item>...`
 	Flags   []FlagSpec
+
+	// CrossCutting overrides the flags appended after Flags in `troupe
+	// <cmd> -h` and the zsh completion (commandUsage/zshCommandFunc) — NOT
+	// the man page's global "every subcommand" section, which documents the
+	// common case in prose. nil uses the standard cross-cutting set
+	// (title/width/padding/inset/measure — every dialog widget). jobs sets
+	// this to an empty (non-nil) slice: it has no --title/--padding/--inset,
+	// and its own --width/--measure already live in Flags (spec §6).
+	CrossCutting []FlagSpec
+}
+
+// crossCutting returns the flags commandUsage/zshCommandFunc append after a
+// command's own Flags: c.CrossCutting when set (including explicitly
+// empty), else the standard cross-cutting set.
+func (c Command) crossCutting() []FlagSpec {
+	if c.CrossCutting != nil {
+		return c.CrossCutting
+	}
+	return crossCuttingFlags
 }
 
 // Commands is the ordered subcommand table. It is the data source for help text
@@ -83,6 +102,21 @@ var Commands = []Command{
 			{Name: "spec", Arg: "<file>", Summary: "JSON spec file; omit to read stdin"},
 			{Name: "json", Summary: "emit one JSON object instead of key=value lines"},
 		},
+	},
+	{
+		Name:    "jobs",
+		Summary: "the job-runner dashboard; a selected action prints one line (empty on dismiss)",
+		Args:    "",
+		// jobs has no --title/--padding/--inset (its frame chrome is fixed);
+		// --width/--measure are listed directly rather than via the shared
+		// cross-cutting set (see CrossCutting below).
+		Flags: []FlagSpec{
+			{Name: "state-root", Arg: "<dir>", Summary: "job-runner state directory (one subdir per job)"},
+			{Name: "symbols-db", Arg: "<file>", Summary: "Nerd Font symbols database for glyph:<name> icon resolution", Env: jobsSymbolsDBEnv},
+			{Name: "width", Arg: "<cols>", Summary: "pane width for measurement/sizing"},
+			{Name: "measure", Summary: "print the rendered height for the current live-job count and exit (no TUI)"},
+		},
+		CrossCutting: []FlagSpec{},
 	},
 }
 
@@ -170,7 +204,7 @@ func commandUsage(w io.Writer, fs *flag.FlagSet) {
 	for _, f := range cmd.Flags {
 		writeFlag(f)
 	}
-	for _, f := range crossCuttingFlags {
+	for _, f := range cmd.crossCutting() {
 		writeFlag(f)
 	}
 	tw.Flush()

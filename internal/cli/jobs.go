@@ -1,0 +1,87 @@
+package cli
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/Townk/troupe/jobs"
+)
+
+// jobsSymbolsDBEnv is the TROUPE_SYMBOLS_DB environment override for
+// --symbols-db. Unlike every --theme-* flag it has NO ASK_* fallback: it is
+// a new name with no `ask`-era ancestor (spec §4).
+const jobsSymbolsDBEnv = "TROUPE_SYMBOLS_DB"
+
+// defaultJobsStateRoot mirrors the job-runner contract's own default
+// (chezmoi's home/dot_local/lib/job.zsh): shell `${XDG_STATE_HOME:-~/.local/state}/jobs`
+// semantics — an unset OR empty XDG_STATE_HOME falls back, matching `:-`.
+func defaultJobsStateRoot() string {
+	if v := os.Getenv("XDG_STATE_HOME"); v != "" {
+		return filepath.Join(v, "jobs")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".local", "state", "jobs")
+}
+
+// defaultSymbolsDB is the built-in --symbols-db default (spec §6).
+func defaultSymbolsDB() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".local", "share", "fonts", "nerd-font", "symbols.db")
+}
+
+// runJobsWidget is the seam between cli and the interactive jobs widget,
+// mirroring runWidget: the default drives the real bubbletea program; tests
+// replace it to inject an outcome and capture the options mapping without a
+// TTY.
+var runJobsWidget = func(o jobs.Options) (jobs.Outcome, error) { return jobs.Run(o) }
+
+func runJobsCmd(args []string) int {
+	fs := newFlagSet("jobs")
+	theme := registerTheme(fs)
+
+	symbolsDBDefault := defaultSymbolsDB()
+	if v, ok := os.LookupEnv(jobsSymbolsDBEnv); ok {
+		symbolsDBDefault = v // set-but-empty wins, same convention as the theme flags
+	}
+
+	var stateRoot, symbolsDB string
+	var width int
+	var measure bool
+	fs.StringVar(&stateRoot, "state-root", defaultJobsStateRoot(), "job-runner state directory (one subdir per job)")
+	fs.StringVar(&symbolsDB, "symbols-db", symbolsDBDefault, "Nerd Font symbols database for glyph:<name> icon resolution (env "+jobsSymbolsDBEnv+")")
+	fs.IntVar(&width, "width", 50, "pane width for measurement/sizing")
+	fs.BoolVar(&measure, "measure", false, "print the rendered height for the current live-job count and exit (no TUI)")
+	_, code, done := parse(fs, args)
+	if done {
+		return code
+	}
+
+	o := jobs.Options{
+		Theme:     *theme,
+		StateRoot: stateRoot,
+		Resolver:  jobs.NewSQLiteResolver(symbolsDB),
+		Width:     width,
+	}
+
+	if measure {
+		fmt.Println(jobs.Measure(o))
+		return exitOK
+	}
+	if !hasTTY() {
+		return noTTY("jobs")
+	}
+	out, err := runJobsWidget(o)
+	if err != nil {
+		return widgetErr("jobs", err)
+	}
+	// Exit code is always 0 for every jobs outcome (spec §6); the ONE stdout
+	// line — or none, for dismiss — IS the outcome.
+	switch out.Action {
+	case "cancel", "logs":
+		fmt.Printf("%s\t%s\n", out.Action, out.ID)
+	case "empty":
+		fmt.Println("empty")
+	}
+	return exitOK
+}

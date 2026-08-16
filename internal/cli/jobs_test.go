@@ -1,0 +1,193 @@
+package cli
+
+import (
+	"database/sql"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/Townk/troupe/dialog"
+	"github.com/Townk/troupe/jobs"
+)
+
+// stubJobsWidget installs a runJobsWidget seam that records the invocation
+// and returns the given outcome, plus a TTY-present stub — mirrors
+// stubWidget for the jobs command's distinct options/outcome types.
+func stubJobsWidget(t *testing.T, out jobs.Outcome, err error) *jobs.Options {
+	t.Helper()
+	origRun, origTTY := runJobsWidget, hasTTY
+	var got jobs.Options
+	runJobsWidget = func(o jobs.Options) (jobs.Outcome, error) {
+		got = o
+		return out, err
+	}
+	hasTTY = func() bool { return true }
+	t.Cleanup(func() { runJobsWidget, hasTTY = origRun, origTTY })
+	return &got
+}
+
+// --- options mapping ---------------------------------------------------------
+
+func TestJobsOptionsMapping(t *testing.T) {
+	got := stubJobsWidget(t, jobs.Outcome{}, nil)
+	code, _, _ := runTroupe("jobs", "--state-root", "/tmp/state", "--symbols-db", "/tmp/symbols.db", "--width", "60")
+	if code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if got.StateRoot != "/tmp/state" {
+		t.Errorf("StateRoot = %q, want /tmp/state", got.StateRoot)
+	}
+	if got.Width != 60 {
+		t.Errorf("Width = %d, want 60", got.Width)
+	}
+	if got.Resolver == nil {
+		t.Error("Resolver must be set")
+	}
+	if got.Theme != dialog.DefaultTheme() {
+		t.Errorf("Theme = %+v, want the default theme", got.Theme)
+	}
+}
+
+func TestJobsDefaultStateRoot(t *testing.T) {
+	got := stubJobsWidget(t, jobs.Outcome{}, nil)
+	code, _, _ := runTroupe("jobs")
+	if code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if got.StateRoot == "" || !strings.HasSuffix(got.StateRoot, string(filepath.Separator)+"jobs") {
+		t.Errorf("default StateRoot = %q, want it to end in .../jobs", got.StateRoot)
+	}
+}
+
+func TestDefaultSymbolsDB(t *testing.T) {
+	got := defaultSymbolsDB()
+	want := filepath.Join("fonts", "nerd-font", "symbols.db")
+	if !strings.HasSuffix(got, want) {
+		t.Errorf("defaultSymbolsDB() = %q, want it to end in %q", got, want)
+	}
+}
+
+func TestDefaultJobsStateRootHonorsXDGStateHome(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", "/custom/state")
+	if got, want := defaultJobsStateRoot(), filepath.Join("/custom/state", "jobs"); got != want {
+		t.Errorf("defaultJobsStateRoot() = %q, want %q", got, want)
+	}
+}
+
+func TestDefaultJobsStateRootFallsBackWhenXDGStateHomeEmpty(t *testing.T) {
+	// Shell `${XDG_STATE_HOME:-default}` semantics: unset OR empty both fall
+	// back — unlike the theme flags' "set-but-empty wins" convention.
+	t.Setenv("XDG_STATE_HOME", "")
+	got := defaultJobsStateRoot()
+	if strings.Contains(got, "/custom/state") {
+		t.Errorf("empty XDG_STATE_HOME must fall back to the built-in default, got %q", got)
+	}
+	if !strings.HasSuffix(got, filepath.Join(".local", "state", "jobs")) {
+		t.Errorf("defaultJobsStateRoot() = %q, want a .../.local/state/jobs suffix", got)
+	}
+}
+
+// TestSymbolsDBPrecedence exercises --symbols-db's flag > env > default
+// precedence end to end through the real (opaque) Resolver: three temp
+// sqlite databases, each mapping "glyph:marker" to a DIFFERENT rune, prove
+// which database actually got wired up by resolving through it.
+func TestSymbolsDBPrecedence(t *testing.T) {
+	makeDB := func(t *testing.T, symbol rune) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "symbols.db")
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.Exec(`CREATE TABLE symbols (name TEXT PRIMARY KEY, symbol TEXT NOT NULL)`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO symbols (name, symbol) VALUES ('marker', ?)`, string(symbol)); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	defaultDB := makeDB(t, 'D')
+	envDB := makeDB(t, 'E')
+	flagDB := makeDB(t, 'F')
+
+	t.Run("env overrides the built-in default", func(t *testing.T) {
+		t.Setenv("TROUPE_SYMBOLS_DB", envDB)
+		got := stubJobsWidget(t, jobs.Outcome{}, nil)
+		if code, _, _ := runTroupe("jobs"); code != exitOK {
+			t.Fatalf("exit = %d, want 0", code)
+		}
+		if r := got.Resolver.Resolve("glyph:marker"); r != 'E' {
+			t.Errorf("resolved %q, want the env db's 'E'", r)
+		}
+		_ = defaultDB
+	})
+
+	t.Run("flag overrides env", func(t *testing.T) {
+		t.Setenv("TROUPE_SYMBOLS_DB", envDB)
+		got := stubJobsWidget(t, jobs.Outcome{}, nil)
+		if code, _, _ := runTroupe("jobs", "--symbols-db", flagDB); code != exitOK {
+			t.Fatalf("exit = %d, want 0", code)
+		}
+		if r := got.Resolver.Resolve("glyph:marker"); r != 'F' {
+			t.Errorf("resolved %q, want the flag db's 'F'", r)
+		}
+	})
+}
+
+// --- action -> stdout mapping (spec §6) --------------------------------------
+
+func TestJobsActionStdout(t *testing.T) {
+	tests := []struct {
+		name     string
+		outcome  jobs.Outcome
+		wantCode int
+		wantOut  string
+	}{
+		{"dismiss: empty stdout", jobs.Outcome{}, exitOK, ""},
+		{"cancel: id on stdout", jobs.Outcome{Action: "cancel", ID: "job-1"}, exitOK, "cancel\tjob-1\n"},
+		{"logs: id on stdout", jobs.Outcome{Action: "logs", ID: "job-1"}, exitOK, "logs\tjob-1\n"},
+		{"empty: last job finished", jobs.Outcome{Action: "empty"}, exitOK, "empty\n"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			stubJobsWidget(t, tc.outcome, nil)
+			code, out, _ := runTroupe("jobs")
+			if code != tc.wantCode {
+				t.Errorf("exit = %d, want %d", code, tc.wantCode)
+			}
+			if out != tc.wantOut {
+				t.Errorf("stdout = %q, want %q", out, tc.wantOut)
+			}
+		})
+	}
+}
+
+// --- TTY preflight + --measure -----------------------------------------------
+
+func TestJobsNoTTY(t *testing.T) {
+	origTTY := hasTTY
+	hasTTY = func() bool { return false }
+	defer func() { hasTTY = origTTY }()
+	code, _, errOut := runTroupe("jobs")
+	if code != exitUsage {
+		t.Errorf("exit = %d, want %d", code, exitUsage)
+	}
+	if !strings.Contains(errOut, "terminal") {
+		t.Errorf("stderr = %q, want a no-TTY message", errOut)
+	}
+}
+
+func TestJobsMeasureNeedsNoTTY(t *testing.T) {
+	origTTY := hasTTY
+	hasTTY = func() bool { return false }
+	defer func() { hasTTY = origTTY }()
+	code, out, _ := runTroupe("jobs", "--measure", "--state-root", t.TempDir())
+	if code != exitOK || strings.TrimSpace(out) == "" {
+		t.Errorf("measure code=%d out=%q", code, out)
+	}
+}

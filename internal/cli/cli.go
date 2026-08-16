@@ -86,6 +86,8 @@ func Run(args []string) int {
 		return runChooseCmd(args[2:])
 	case "form":
 		return runFormCmd(args[2:])
+	case "jobs":
+		return runJobsCmd(args[2:])
 	default:
 		fmt.Fprintf(os.Stderr, "troupe: unknown subcommand %q\n", args[1])
 		usage(os.Stderr)

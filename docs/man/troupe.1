@@ -82,9 +82,28 @@ JSON spec file; omit to read stdin
 .TP
 \fB\-\-json\fR
 emit one JSON object instead of key=value lines
+.SS "troupe jobs"
+.PP
+\fBtroupe jobs [flags]\fR
+.PP
+the job\-runner dashboard; a selected action prints one line (empty on dismiss)
+.TP
+\fB\-\-state\-root\fR \fI<dir>\fR
+job\-runner state directory (one subdir per job)
+.TP
+\fB\-\-symbols\-db\fR \fI<file>\fR
+Nerd Font symbols database for glyph:<name> icon resolution (environment: TROUPE_SYMBOLS_DB)
+.TP
+\fB\-\-width\fR \fI<cols>\fR
+pane width for measurement/sizing
+.TP
+\fB\-\-measure\fR
+print the rendered height for the current live\-job count and exit (no TUI)
 .SH "FLAGS (every subcommand)"
 .PP
-Every subcommand additionally accepts:
+Every subcommand except jobs additionally accepts (jobs has no
+\-\-title/\-\-padding/\-\-inset; its own \-\-width/\-\-measure are documented
+under "troupe jobs" above):
 .TP
 \fB\-\-title\fR \fI<t>\fR
 modal title

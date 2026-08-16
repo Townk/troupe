@@ -31,8 +31,13 @@ func renderFlagTP(b *strings.Builder, f FlagSpec) {
 	b.WriteString(tag)
 	b.WriteString("\n")
 	desc := f.Summary
-	if f.Env != "" {
+	switch {
+	case f.Env != "" && f.LegacyEnv != "":
 		desc += " (environment: " + f.Env + ", falls back to " + f.LegacyEnv + ")"
+	case f.Env != "":
+		// A new env name with no `ask`-era ancestor (spec §4) — e.g. jobs'
+		// --symbols-db/TROUPE_SYMBOLS_DB — has no ASK_* fallback to report.
+		desc += " (environment: " + f.Env + ")"
 	}
 	b.WriteString(EscapeLine(desc))
 	b.WriteString("\n")
@@ -95,7 +100,13 @@ func Man() string {
 
 	b.WriteString(".SH \"FLAGS (every subcommand)\"\n")
 	b.WriteString(".PP\n")
-	b.WriteString(EscapeLine("Every subcommand additionally accepts:") + "\n")
+	b.WriteString(EscapeLine(
+		"Every subcommand except jobs additionally accepts (jobs has no",
+	) + "\n")
+	b.WriteString(EscapeLine(
+		"--title/--padding/--inset; its own --width/--measure are documented",
+	) + "\n")
+	b.WriteString(EscapeLine("under \"troupe jobs\" above):") + "\n")
 	for _, f := range CrossCuttingFlags() {
 		renderFlagTP(&b, f)
 	}
