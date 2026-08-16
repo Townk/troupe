@@ -178,6 +178,27 @@ The caller (the chezmoi driver, spec'd in the job-runner document §6 rev 3)
 owns the confirm dialog, the actual cancel, the log tab, and every
 re-launch — including the resize relaunch above.
 
+**Revision (2026-08-16): host modes.** Two hosting contracts:
+
+- **One-shot (popup host, the default):** as above — at most one action
+  line, then exit. Blink-shortening amendments to the resize wire: on a
+  debounce-confirmed height change the model exits BEFORE painting the new
+  layout (freeze the last good frame — no shrunken-content flash inside
+  the old popup), and the action now carries the new height so the host
+  skips its re-measure round trip: `resize\t<h>[\t<selected-id>]`.
+- **Follow (`--follow`, floating-pane host):** long-lived. Actions stream
+  as line-buffered stdout lines (`cancel\t<id>`, `logs\t<id>`) WITHOUT
+  exiting — the host consumes them while the dashboard keeps rendering (a
+  cancelled task disappears via the normal poll; a log tab opens
+  elsewhere; the dialog genuinely stays open). ESC/q exit the process
+  (the hosting pane closes with it). Height changes never hit the wire in
+  this mode: when the host exports `TROUPE_RESIZE_CMD` (an opaque command
+  template; `%h` → new total height, `%w` → width), the model runs it on
+  change — the mux-agnostic hook that lets a tmux floating pane (`tmux
+  new-pane` floats, 3.7b+) re-snug live via `resize-pane`, zero relaunch,
+  cursor untouched. Hook failures are ignored; without the hook, follow
+  mode simply renders within whatever size it has.
+
 *Rev (this change): the dashboard's auto-close (completed beat + `empty`
 wire action) is retired in favor of the persistent empty state above; the
 title is now "Task runner" (user-visible copy only — the `jobs` subcommand,
