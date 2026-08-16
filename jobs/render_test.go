@@ -285,7 +285,7 @@ func TestFooter(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := strip(footer(th, tt.hasCursor, tt.innerW))
+			got := strip(footer(th, tt.hasCursor, true, tt.innerW))
 			if got != tt.want {
 				t.Errorf("footer(hasCursor=%v, innerW=%d):\n got  %q\n want %q", tt.hasCursor, tt.innerW, got, tt.want)
 			}
@@ -293,6 +293,19 @@ func TestFooter(t *testing.T) {
 				t.Errorf("footer exceeds innerW=%d: width=%d %q", tt.innerW, w, got)
 			}
 		})
+	}
+}
+
+// TestFooterEmptyStateIsDismissOnly: withActions=false (the persistent
+// empty state, spec §6 rev) never offers cancel/logs, hasCursor or not, and
+// regardless of width — there is no selected job to act on.
+func TestFooterEmptyStateIsDismissOnly(t *testing.T) {
+	th := dialog.DefaultTheme()
+	for _, innerW := range []int{15, 31, 51} {
+		got := strip(footer(th, false, false, innerW))
+		if got != footerDismiss {
+			t.Errorf("footer(withActions=false, innerW=%d) = %q, want dismiss-only %q", innerW, got, footerDismiss)
+		}
 	}
 }
 
@@ -310,11 +323,16 @@ func TestFooter(t *testing.T) {
 
 const goldenWidth = 57 // dialog.FloatWidthDefault — jobs' new default (I3)
 
-var goldenSingle = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Job runner                                       │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│       Sync repo                                       │\n│    \uf00c  🭽▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔    0.0%  │\n│       ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│  \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs                      │\n╰───────────────────────────────────────────────────────╯"
+var goldenSingle = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│       Sync repo                                       │\n│    \uf00c  🭽▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔    0.0%  │\n│       ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│  \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs                      │\n╰───────────────────────────────────────────────────────╯"
 
-var goldenMulti = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Job runner                                       │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│          Tick 2 of 5                                  │\n│    ➜  \uf00c  ████████████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   57.2%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│          Fetching                                     │\n│       \uf00c  ████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   10.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│  ↑↓ navigate · \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs        │\n╰───────────────────────────────────────────────────────╯"
+var goldenMulti = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│          Tick 2 of 5                                  │\n│    ➜  \uf00c  ████████████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   57.2%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│          Fetching                                     │\n│       \uf00c  ████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   10.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│  ↑↓ navigate · \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs        │\n╰───────────────────────────────────────────────────────╯"
 
-var goldenOverflow = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Job runner                                       │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                           \U0010f077                           │\n│          msg b                                        │\n│       \uf00c  ███████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   20.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│          msg c                                        │\n│    ➜  \uf00c  ███████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   30.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│          msg d                                        │\n│       \uf00c  ██████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   40.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│                           \U0010f078                           │\n│  ↑↓ navigate · \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs        │\n╰───────────────────────────────────────────────────────╯"
+var goldenOverflow = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                           \U0010f077                           │\n│          msg b                                        │\n│       \uf00c  ███████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   20.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│          msg c                                        │\n│    ➜  \uf00c  ███████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   30.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│          msg d                                        │\n│       \uf00c  ██████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   40.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│                           \U0010f078                           │\n│  ↑↓ navigate · \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs        │\n╰───────────────────────────────────────────────────────╯"
+
+// goldenEmpty is the persistent empty state (spec §6 rev): the frame stays
+// up with a single centered muted "No task running" line and a dismiss-only
+// footer — no auto-close, no `empty` wire action.
+var goldenEmpty = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                    No task running                    │\n│  \U000f12b7 dismiss                                            │\n╰───────────────────────────────────────────────────────╯"
 
 // rowWidths returns each line's display width (post-ANSI-strip).
 func rowWidths(plain string) []int {
@@ -347,6 +365,26 @@ func TestRenderSingleJobNoCursor(t *testing.T) {
 	}
 	if n := strings.Count(plain, "\n") + 1; n != 9 {
 		t.Errorf("rendered height = %d, want 9", n)
+	}
+	assertNoRowExceeds(t, plain, goldenWidth)
+}
+
+// TestRenderEmptyState (spec §6 rev): a nil/empty job list renders the
+// persistent empty state — a single centered muted "No task running" line
+// and a dismiss-only footer, no cursor, no cancel/logs hints — instead of
+// the retired ~1s completed beat.
+func TestRenderEmptyState(t *testing.T) {
+	th := dialog.DefaultTheme()
+	plain := strip(Render(nil, 0, goldenWidth, th, testResolver()))
+
+	if plain != goldenEmpty {
+		t.Fatalf("empty-state golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenEmpty)
+	}
+	if n := strings.Count(plain, "\n") + 1; n != 7 {
+		t.Errorf("rendered height = %d, want 7", n)
+	}
+	if strings.Contains(plain, string(hintCtrl)) || strings.Contains(plain, string(hintEnter)) {
+		t.Error("empty state must not offer cancel/logs — nothing is selected")
 	}
 	assertNoRowExceeds(t, plain, goldenWidth)
 }

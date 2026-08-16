@@ -105,7 +105,7 @@ var Commands = []Command{
 	},
 	{
 		Name:    "jobs",
-		Summary: "the job-runner dashboard; a selected action prints one line (empty on dismiss)",
+		Summary: "the task dashboard; a selected action prints one line (empty on dismiss)",
 		Args:    "",
 		// jobs has no --title/--padding/--inset (its frame chrome is fixed);
 		// --width/--measure are listed directly rather than via the shared
@@ -114,7 +114,7 @@ var Commands = []Command{
 			{Name: "state-root", Arg: "<dir>", Summary: "job-runner state directory (one subdir per job)"},
 			{Name: "symbols-db", Arg: "<file>", Summary: "Nerd Font symbols database for glyph:<name> icon resolution", Env: jobsSymbolsDBEnv},
 			{Name: "width", Arg: "<cols>", Summary: "pane width for measurement/sizing"},
-			{Name: "measure", Summary: "print the rendered height for the current live-job count and exit (no TUI)"},
+			{Name: "measure", Summary: "print the rendered height for the current live-task count and exit (no TUI)"},
 		},
 		CrossCutting: []FlagSpec{},
 	},

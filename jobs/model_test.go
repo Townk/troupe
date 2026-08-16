@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -135,7 +134,7 @@ func TestModelCtrlCWithNoJobsIsDismiss(t *testing.T) {
 	}
 }
 
-// --- poll / completed beat ----------------------------------------------------
+// --- poll / persistent empty state (spec §6 rev: no auto-close) -------------
 
 func TestModelPollPicksUpNewJobs(t *testing.T) {
 	root := t.TempDir()
@@ -152,19 +151,16 @@ func TestModelPollPicksUpNewJobs(t *testing.T) {
 	if len(m.jobsList) != 1 || m.jobsList[0].ID != "late-job" {
 		t.Fatalf("poll must pick up the new job: %+v", m.jobsList)
 	}
-	if m.completing {
-		t.Error("completing must clear once a job is found")
-	}
 	if cmd == nil {
 		t.Error("poll must re-arm the next tick")
 	}
 }
 
-func TestModelCompletedBeatFiresEmptyAfterLastJobFinishes(t *testing.T) {
-	origBeat := completedBeat
-	completedBeat = time.Millisecond
-	t.Cleanup(func() { completedBeat = origBeat })
-
+// TestModelEmptyScanNeverQuits (spec §6 rev): a poll that finds zero live
+// jobs must NOT set quitting or an outcome — the dashboard renders the
+// empty state and keeps polling; only ESC/q ends the loop now that the
+// completed beat/`empty` wire action is retired.
+func TestModelEmptyScanNeverQuits(t *testing.T) {
 	root := t.TempDir()
 	writeJobDir(t, root, "only-job", `{"title":"Only"}`, "1 0 working", false)
 	o := Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50}
@@ -180,79 +176,35 @@ func TestModelCompletedBeatFiresEmptyAfterLastJobFinishes(t *testing.T) {
 
 	m2, cmd := m.Update(pollTickMsg{})
 	m = m2.(model)
-	if !m.completing {
-		t.Fatal("must enter the completing state once live jobs hit 0")
+	if len(m.jobsList) != 0 {
+		t.Fatalf("expected the finished job to drop out of the live list, got %+v", m.jobsList)
 	}
 	if m.quitting {
-		t.Fatal("must not quit on the poll that finds 0 jobs — only after the beat")
+		t.Fatal("an empty scan must not quit — the dashboard stays open showing the empty state")
+	}
+	if m.outcome != (Outcome{}) {
+		t.Errorf("an empty scan must not set an outcome, got %+v", m.outcome)
 	}
 	if cmd == nil {
-		t.Fatal("must arm both the next poll and the completed-beat timer")
+		t.Fatal("an empty scan must still re-arm the next poll")
 	}
 
-	m2, _ = m.Update(completedBeatMsg{})
+	// A job reappearing on a later poll must render live again.
+	writeJobDir(t, root, "new-job", `{"title":"New"}`, "1 0 go", false)
+	m2, _ = m.Update(pollTickMsg{})
 	m = m2.(model)
-	if !m.quitting {
-		t.Fatal("completedBeatMsg must quit once completing")
-	}
-	if m.outcome != (Outcome{Action: "empty"}) {
-		t.Errorf("outcome = %+v, want empty", m.outcome)
+	if len(m.jobsList) != 1 || m.jobsList[0].ID != "new-job" {
+		t.Fatalf("a job reappearing must render live again: %+v", m.jobsList)
 	}
 }
 
-func TestModelNewJobDuringCompletedBeatCancelsIt(t *testing.T) {
-	root := t.TempDir()
-	o := Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50}
-	m := newModel(o) // 0 jobs from the start: completing=true already
-	if !m.completing {
-		t.Fatal("setup: expected completing=true with 0 jobs at start")
-	}
-
-	writeJobDir(t, root, "just-started", `{"title":"Just started"}`, "1 0 go", false)
-	m2, _ := m.Update(pollTickMsg{})
-	m = m2.(model)
-	if m.completing {
-		t.Fatal("a job appearing must cancel the completed beat")
-	}
-
-	// A stale completedBeatMsg (from before the job appeared) must be a no-op
-	// now that completing is false.
-	m2, _ = m.Update(completedBeatMsg{})
-	m = m2.(model)
-	if m.quitting {
-		t.Fatal("a stale completedBeatMsg must not quit once jobs reappeared")
-	}
-}
-
-func TestModelStartsInCompletedBeatWhenNoJobsFromTheStart(t *testing.T) {
+func TestModelStartsEmptyWithNoJobsFromTheStart(t *testing.T) {
 	m := newModel(testOpts(t)) // no jobs at all
-	if !m.completing {
-		t.Fatal("must start in the completing state with 0 jobs from the start")
+	if len(m.jobsList) != 0 {
+		t.Fatalf("expected 0 jobs, got %d", len(m.jobsList))
 	}
-}
-
-// TestCompletedBeatCmdWaitsFullDuration (I2): completedBeatCmd must be a
-// genuine relative one-shot delay (tea.Tick), not tea.Every, which aligns
-// to the wall clock — a one-shot deadline scheduled with tea.Every fires at
-// the next wall-clock boundary that's a multiple of completedBeat, which can
-// be anywhere from ~0 to completedBeat after the call, not "completedBeat
-// from now". This executes the real returned tea.Cmd (not a message
-// injected by hand) and asserts it never returns before completedBeat has
-// actually elapsed.
-func TestCompletedBeatCmdWaitsFullDuration(t *testing.T) {
-	orig := completedBeat
-	completedBeat = 200 * time.Millisecond
-	t.Cleanup(func() { completedBeat = orig })
-
-	start := time.Now()
-	msg := completedBeatCmd()()
-	elapsed := time.Since(start)
-
-	if _, ok := msg.(completedBeatMsg); !ok {
-		t.Fatalf("completedBeatCmd() produced %T, want completedBeatMsg", msg)
-	}
-	if elapsed < completedBeat {
-		t.Errorf("completedBeatCmd fired after %v, want >= %v (must be a relative one-shot delay, not wall-clock-aligned)", elapsed, completedBeat)
+	if m.quitting {
+		t.Fatal("starting with 0 jobs must not quit — it renders the empty state")
 	}
 }
 

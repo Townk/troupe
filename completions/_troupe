@@ -8,7 +8,7 @@ _troupe_commands() {
     'text:multi-line editor; the submitted value is printed to stdout'
     'choose:select from items; selection printed to stdout (--multi one per line)'
     'form:multi-field form from a JSON spec; key=value lines (or --json)'
-    'jobs:the job-runner dashboard; a selected action prints one line (empty on dismiss)'
+    'jobs:the task dashboard; a selected action prints one line (empty on dismiss)'
   )
   _describe -t commands 'command' commands
 }
@@ -164,7 +164,7 @@ _troupe_cmd_jobs() {
     '--state-root[job-runner state directory (one subdir per job)]:dir:' \
     '--symbols-db[Nerd Font symbols database for glyph\:<name> icon resolution (env TROUPE_SYMBOLS_DB)]:file:' \
     '--width[pane width for measurement/sizing]:cols:' \
-    '--measure[print the rendered height for the current live-job count and exit (no TUI)]' \
+    '--measure[print the rendered height for the current live-task count and exit (no TUI)]' \
     '--theme-accent[title accent color (hex) (env TROUPE_THEME_ACCENT, falls back to ASK_THEME_ACCENT)]:hex:' \
     '--theme-border[default border/focus color (hex) (env TROUPE_THEME_BORDER, falls back to ASK_THEME_BORDER)]:hex:' \
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \

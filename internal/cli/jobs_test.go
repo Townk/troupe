@@ -167,7 +167,6 @@ func TestJobsActionStdout(t *testing.T) {
 		{"dismiss: empty stdout", jobs.Outcome{}, exitOK, ""},
 		{"cancel: id on stdout", jobs.Outcome{Action: "cancel", ID: "job-1"}, exitOK, "cancel\tjob-1\n"},
 		{"logs: id on stdout", jobs.Outcome{Action: "logs", ID: "job-1"}, exitOK, "logs\tjob-1\n"},
-		{"empty: last job finished", jobs.Outcome{Action: "empty"}, exitOK, "empty\n"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

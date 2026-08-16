@@ -111,7 +111,7 @@ CGO-free sqlite (modernc.org/sqlite), cached per run; unresolvable or
 absent → a generic gear glyph. `swatch:`/SVG specs render the gear (GUI-only
 forms).
 
-**Layout (≤17 rows total, shrink-to-fit):** frame chrome (▓▓▓ `Job runner`
+**Layout (≤17 rows total, shrink-to-fit):** frame chrome (▓▓▓ `Task runner`
 title + rule) then per job a 3-row entry —
 
 ```
@@ -135,13 +135,25 @@ time; no log tail.
 | `ESC` / `q` | exit 0, empty stdout (dismissed) |
 | `Ctrl+C` | exit 0, stdout `cancel\t<id>` (the selected job) |
 | `Enter` | exit 0, stdout `logs\t<id>` |
-| (last job finishes) | brief completed state (~1s), exit 0, stdout `empty` |
+
+The dashboard is persistent: it does not exit on its own. A scan that finds
+no live job — summoned with none running, or after the last one drains —
+renders a single centered muted `No task running` line and a dismiss-only
+footer, and keeps polling; a job appearing on a later poll renders live
+again. The action wire is now exactly `cancel\t<id>` / `logs\t<id>` /
+nothing (dismiss) — the ~1s completed beat and its `empty` action are
+retired.
 
 `--measure` prints the rendered height for the current job count (float
 sizing), like its dialog siblings.
 
 The caller (the chezmoi driver, spec'd in the job-runner document §6 rev 3)
 owns the confirm dialog, the actual cancel, the log tab, and every re-launch.
+
+*Rev (this change): the dashboard's auto-close (completed beat + `empty`
+wire action) is retired in favor of the persistent empty state above; the
+title is now "Task runner" (user-visible copy only — the `jobs` subcommand,
+its flags, and the state-dir contract keep their names).*
 
 ## 7. Testing
 

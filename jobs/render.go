@@ -33,8 +33,15 @@ const (
 	hintEnter    = '\U000f0311' // 󰌑 — enter key glyph (logs)
 )
 
-// Title is the frame's fixed title ("▓▓▓ Job runner").
-const Title = "Job runner"
+// Title is the frame's fixed title ("▓▓▓ Task runner").
+const Title = "Task runner"
+
+// emptyMessage is the single centered line shown when the state dir has no
+// live job (summoned with none running, or after the last one drains): the
+// dashboard stays open (spec §6 rev — the ~1s completed beat and the
+// `empty` wire action are retired) rendering this line and the dismiss-only
+// footer until ESC/q; a job appearing on a later poll renders live again.
+const emptyMessage = "No task running"
 
 // Layout constants (spec §6): fixed-width columns around the variable-width
 // bar, and the entries-at-once budget that keeps the total render at or
@@ -210,16 +217,15 @@ func entryLines(j Job, isHL bool, c cols, innerW int, t dialog.Theme, resolver I
 	return [3]string{msgRow, b.String(), ruleRow}
 }
 
-// centerGlyph centers a single glyph within innerW columns, muted-colored,
-// used for the overflow indicator rows.
-func centerGlyph(g rune, innerW int, t dialog.Theme) string {
-	gs := string(g)
-	w := displaywidth.String(gs)
+// centerText centers s within innerW columns, muted-colored — used for the
+// overflow indicator rows (a single glyph) and the empty-state message.
+func centerText(s string, innerW int, t dialog.Theme) string {
+	w := displaywidth.String(s)
 	left := (innerW - w) / 2
 	if left < 0 {
 		left = 0
 	}
-	return strings.Repeat(" ", left) + seg(t.Muted, gs)
+	return strings.Repeat(" ", left) + seg(t.Muted, s)
 }
 
 // windowBounds returns the visible-window slice [start,end) over total items
@@ -279,8 +285,10 @@ var footerDegradeOrder = []string{"logs", "cancel"}
 // footer builds the KeyHint status line: "↑↓ navigate" (only when a cursor
 // is shown, i.e. >=2 jobs) · dismiss · cancel · logs — narrowed, right to
 // left (logs, then cancel), whenever the full line would exceed innerW, so
-// no rendered row ever overflows the requested --width (I3).
-func footer(t dialog.Theme, hasCursor bool, innerW int) string {
+// no rendered row ever overflows the requested --width (I3). withActions is
+// false only for the empty state (spec §6 rev): no job is selected, so
+// cancel/logs have nothing to act on and the footer is dismiss-only.
+func footer(t dialog.Theme, hasCursor, withActions bool, innerW int) string {
 	key, word := keyWordStyles(t)
 
 	var segs []footerSegment
@@ -290,24 +298,26 @@ func footer(t dialog.Theme, hasCursor bool, innerW int) string {
 			render: func(key, word lipgloss.Style) string { return dialog.KeyHint(key, word, "navigate", "↑↓") },
 		})
 	}
-	segs = append(segs,
-		footerSegment{
-			name: "dismiss", plain: string(hintDismiss) + " dismiss",
-			render: func(key, word lipgloss.Style) string {
-				return dialog.KeyHint(key, word, "dismiss", string(hintDismiss))
+	segs = append(segs, footerSegment{
+		name: "dismiss", plain: string(hintDismiss) + " dismiss",
+		render: func(key, word lipgloss.Style) string {
+			return dialog.KeyHint(key, word, "dismiss", string(hintDismiss))
+		},
+	})
+	if withActions {
+		segs = append(segs,
+			footerSegment{
+				name: "cancel", plain: string(hintCtrl) + " C cancel",
+				render: func(key, word lipgloss.Style) string {
+					return dialog.KeyHint(key, word, "cancel", string(hintCtrl), "C")
+				},
 			},
-		},
-		footerSegment{
-			name: "cancel", plain: string(hintCtrl) + " C cancel",
-			render: func(key, word lipgloss.Style) string {
-				return dialog.KeyHint(key, word, "cancel", string(hintCtrl), "C")
+			footerSegment{
+				name: "logs", plain: string(hintEnter) + " logs",
+				render: func(key, word lipgloss.Style) string { return dialog.KeyHint(key, word, "logs", string(hintEnter)) },
 			},
-		},
-		footerSegment{
-			name: "logs", plain: string(hintEnter) + " logs",
-			render: func(key, word lipgloss.Style) string { return dialog.KeyHint(key, word, "logs", string(hintEnter)) },
-		},
-	)
+		)
+	}
 
 	plainWidth := func(list []footerSegment) int {
 		w := 0
@@ -341,11 +351,20 @@ func footer(t dialog.Theme, hasCursor bool, innerW int) string {
 
 // Render draws the full dashboard: frame chrome (via dialog.RenderFrame, the
 // same chrome/background-bleed discipline every ask dialog uses) around the
-// centered scroll window of job entries, cursor shown only with >=2 jobs.
-// width is the total pane width (border + padding included, like every
-// other troupe widget's --width).
+// centered scroll window of job entries, cursor shown only with >=2 jobs. An
+// empty jobsList renders the persistent empty state instead (spec §6 rev):
+// a single centered muted emptyMessage line and a dismiss-only footer — no
+// auto-close, the caller keeps polling. width is the total pane width
+// (border + padding included, like every other troupe widget's --width).
 func Render(jobsList []Job, cursor, width int, t dialog.Theme, resolver IconResolver) string {
 	innerW := dialog.InnerWidth(width)
+
+	if len(jobsList) == 0 {
+		body := centerText(emptyMessage, innerW, t)
+		hint := footer(t, false, false, innerW)
+		return dialog.RenderFrame(t, "default", Title, []string{body}, hint, width, jobsPadding, jobsInset)
+	}
+
 	hasCursor := len(jobsList) >= 2
 	c := computeCols(innerW, hasCursor)
 
@@ -353,7 +372,7 @@ func Render(jobsList []Job, cursor, width int, t dialog.Theme, resolver IconReso
 
 	var rows []string
 	if showUp {
-		rows = append(rows, centerGlyph(overflowUp, innerW, t))
+		rows = append(rows, centerText(string(overflowUp), innerW, t))
 	}
 	for i := start; i < end; i++ {
 		isHL := hasCursor && i == cursor
@@ -361,10 +380,10 @@ func Render(jobsList []Job, cursor, width int, t dialog.Theme, resolver IconReso
 		rows = append(rows, lines[0], lines[1], lines[2])
 	}
 	if showDown {
-		rows = append(rows, centerGlyph(overflowDown, innerW, t))
+		rows = append(rows, centerText(string(overflowDown), innerW, t))
 	}
 
 	body := strings.Join(rows, "\n")
-	hint := footer(t, hasCursor, innerW)
+	hint := footer(t, hasCursor, true, innerW)
 	return dialog.RenderFrame(t, "default", Title, []string{body}, hint, width, jobsPadding, jobsInset)
 }

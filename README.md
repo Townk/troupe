@@ -50,7 +50,7 @@ from the checked-in artifacts:
 | Widget | Package | CLI verb(s) | Status |
 |---|---|---|---|
 | Dialogs (confirm/line/text/choose/form) | `troupe/dialog` | `troupe confirm\|line\|text\|choose\|form` | v0.1 |
-| Job runner dashboard | `troupe/jobs` | `troupe jobs` | v0.1 |
+| Task dashboard | `troupe/jobs` | `troupe jobs` | v0.1 |
 | Framed child (titled-box compositor) | `troupe/frame` | `troupe frame -- CMD…` | v0.2 |
 | Scrub timeline pane | `troupe/timeline` | `troupe timeline <session-dir>` | v0.2 |
 

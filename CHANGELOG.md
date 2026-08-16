@@ -44,6 +44,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (docgen man/completion coverage included). Defaults to the theme's
   Catppuccin green.
 
+### Changed
+
+- `jobs`: the dashboard title is now "Task runner" (was "Job runner") and
+  its empty state reads "No task running" — user-visible copy only, the
+  `jobs` subcommand, its flags, and the state-dir contract keep their
+  names. The dashboard is also now persistent: it never exits on its own.
+  A scan that finds no live job — summoned with none running, or after the
+  last one drains — renders the empty state (a single centered muted line
+  + a dismiss-only footer) and keeps polling; a job appearing on a later
+  poll renders live again. This retires spec §6's ~1s "completed beat" and
+  its `empty` wire action — the action wire is now exactly `cancel\t<id>`
+  / `logs\t<id>` / nothing (dismiss).
+
 ### Fixed
 
 - README library example: `dialog.ConfirmResult` has `Cancelled`/`Value`

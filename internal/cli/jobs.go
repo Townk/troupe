@@ -57,7 +57,7 @@ func runJobsCmd(args []string) int {
 	// requested --width). footer() still degrades right-to-left for any
 	// narrower --width a caller passes explicitly.
 	fs.IntVar(&width, "width", dialog.FloatWidthDefault, "pane width for measurement/sizing")
-	fs.BoolVar(&measure, "measure", false, "print the rendered height for the current live-job count and exit (no TUI)")
+	fs.BoolVar(&measure, "measure", false, "print the rendered height for the current live-task count and exit (no TUI)")
 	_, code, done := parse(fs, args)
 	if done {
 		return code
@@ -82,12 +82,12 @@ func runJobsCmd(args []string) int {
 		return widgetErr("jobs", err)
 	}
 	// Exit code is always 0 for every jobs outcome (spec §6); the ONE stdout
-	// line — or none, for dismiss — IS the outcome.
+	// line — or none, for dismiss — IS the outcome. The dashboard is
+	// persistent (spec §6 rev): there is no "empty" wire action anymore, an
+	// empty scan just renders the empty state in place until ESC/q.
 	switch out.Action {
 	case "cancel", "logs":
 		fmt.Printf("%s\t%s\n", out.Action, out.ID)
-	case "empty":
-		fmt.Println("empty")
 	}
 	return exitOK
 }
