@@ -50,7 +50,10 @@ const emptyMessage = "No task running"
 // inset knob just isn't spent here) so the worst case is exactly 17: 2
 // borders + 1 top pad (jobsPadding) + title + rule + the up-indicator +
 // maxVisible*3 entry rows + the down-indicator + the footer = 2+1+1+1+1+9+1+1
-// = 17 — see TestRowBudget.
+// = 17 — see TestRowBudget. Non-overflow renders (no down-indicator) gain
+// one extra blank row ahead of the footer (Render), which still lands well
+// under the ceiling since it's one row shy of the down-indicator this case
+// doesn't have.
 const (
 	jobsPadding   = 1
 	jobsInset     = 0
@@ -58,8 +61,12 @@ const (
 	gapW          = 2 // gap between gutter columns
 	iconW         = 1
 	cursorColW    = 1
-	percentFieldW = 6 // right-aligned field, wide enough for "100.0%"
-	maxVisible    = 3 // job entries shown at once
+	percentFieldW = 5 // baseline field width, wide enough for "99.9%" (the
+	// widest of the two formats decision b ever emits: "100%" is 4 cols,
+	// "99.9%" is 5) — used only to size cols.barW's nominal baseline; each
+	// row's actual bar width flexes around its own percent text's length so
+	// the gap before it is always exactly gapW, see entryLines' pctText/barW.
+	maxVisible = 3 // job entries shown at once
 )
 
 // indeterminatePercent is rendered in the percent field when a job's percent
@@ -140,24 +147,18 @@ func renderBar(pct float64, barW int, t dialog.Theme) string {
 	}
 }
 
-// formatPercent renders the percent field's text (unpadded): "%.1f%%", or
-// the indeterminate glyph for a negative pct.
+// formatPercent renders the percent field's text (unpadded), decision b:
+// integer-valued percents render with no decimal ("57%"), fractional
+// percents render one decimal ("57.2%"); negative pct is the indeterminate
+// glyph.
 func formatPercent(pct float64) string {
 	if pct < 0 {
 		return indeterminatePercent
 	}
-	return fmt.Sprintf("%.1f%%", pct)
-}
-
-// padLeft right-aligns s within w display columns (display-width aware, so
-// multi-byte glyphs like the indeterminate marker count as their real
-// width). s longer than w is returned unpadded.
-func padLeft(s string, w int) string {
-	n := w - displaywidth.String(s)
-	if n <= 0 {
-		return s
+	if pct == math.Trunc(pct) {
+		return fmt.Sprintf("%.0f%%", pct)
 	}
-	return strings.Repeat(" ", n) + s
+	return fmt.Sprintf("%.1f%%", pct)
 }
 
 // truncateToWidth shortens s to at most w display columns, appending an
@@ -186,7 +187,20 @@ func entryLines(j Job, isHL bool, c cols, innerW int, t dialog.Theme, resolver I
 	avail := innerW - c.prefixW
 	msgRow := indent + seg(t.Text, truncateToWidth(msg, avail))
 
-	// Row 2: cursor · icon · bar · percent.
+	// Row 2: cursor · icon · bar · percent. The bar's right cap must sit
+	// exactly gapW columns from the percent text always: c.barW is the
+	// nominal baseline (sized for percentFieldW, the widest percent text),
+	// and this row's actual bar width grows by however much shorter than
+	// that this particular percent text is — so the fixed gapW gap lands on
+	// the text itself, not on a padded field boundary, while the text's
+	// right edge still lines up at the same column every row (i.e. still
+	// effectively right-aligned to percentFieldW).
+	pctText := formatPercent(j.Percent)
+	barW := c.barW + percentFieldW - displaywidth.String(pctText)
+	if barW < 1 {
+		barW = 1
+	}
+
 	var b strings.Builder
 	b.WriteString(seg(t.Text, strings.Repeat(" ", marginW)))
 	if c.hasCursor {
@@ -199,17 +213,17 @@ func entryLines(j Job, isHL bool, c cols, innerW int, t dialog.Theme, resolver I
 	}
 	b.WriteString(seg(t.Text, string(resolver.Resolve(j.Icon))))
 	b.WriteString(seg(t.Text, strings.Repeat(" ", gapW)))
-	b.WriteString(renderBar(j.Percent, c.barW, t))
+	b.WriteString(renderBar(j.Percent, barW, t))
 	b.WriteString(seg(t.Text, strings.Repeat(" ", gapW)))
-	b.WriteString(seg(t.Text, padLeft(formatPercent(j.Percent), percentFieldW)))
+	b.WriteString(seg(t.Text, pctText))
 
-	// Row 3: the bar's own bottom frame edge — exactly the bar's columns
-	// (same width and left offset as row 2's bar segment, in the gauge hue),
-	// not the full content width; it must not reach under the percent field
-	// (F1: this is the bar's frame, not a screen divider).
+	// Row 3: the bar's own bottom frame edge — exactly this row's bar
+	// columns (same width and left offset as row 2's bar segment, in the
+	// gauge hue), not the full content width; it must not reach under the
+	// percent field (F1: this is the bar's frame, not a screen divider).
 	var ruleRow string
-	if c.barW > 0 {
-		ruleRow = indent + gaugeStyle(t).Render(strings.Repeat(string(barBaseGlyph), c.barW))
+	if barW > 0 {
+		ruleRow = indent + gaugeStyle(t).Render(strings.Repeat(string(barBaseGlyph), barW))
 	} else {
 		ruleRow = strings.TrimRight(indent, " ")
 	}
@@ -275,35 +289,25 @@ type footerSegment struct {
 }
 
 // footerDegradeOrder lists segments droppable when the footer doesn't fit
-// innerW, right-to-left (spec-adjacent widget contract, reviewer-adjudicated
-// I3): "logs" first, then "cancel". "navigate" and "dismiss" never drop —
-// dismiss is the one non-negotiable affordance, and navigate is cursor
-// mode's own on/off switch (spec: only present with >=2 jobs), not a width
-// degrade candidate.
-var footerDegradeOrder = []string{"logs", "cancel"}
+// innerW, right-to-left (spec-adjacent widget contract, the user's layout
+// contract): "navigate" first, then "dismiss". "cancel" and "logs" never
+// drop — they're the two special-meaning hints (a modal action each), while
+// navigate is a plain cursor-movement affordance and dismiss just restates
+// ESC/q, both easier to infer without a hint than a chord like Ctrl+C.
+var footerDegradeOrder = []string{"navigate", "dismiss"}
 
-// footer builds the KeyHint status line: "↑↓ navigate" (only when a cursor
-// is shown, i.e. >=2 jobs) · dismiss · cancel · logs — narrowed, right to
-// left (logs, then cancel), whenever the full line would exceed innerW, so
-// no rendered row ever overflows the requested --width (I3). withActions is
-// false only for the empty state (spec §6 rev): no job is selected, so
-// cancel/logs have nothing to act on and the footer is dismiss-only.
+// footer builds the KeyHint status line: cancel · logs · dismiss ·
+// "↑↓/jk navigate" (only when a cursor is shown, i.e. >=2 jobs) —
+// special-meaning hints first. Narrowed, right to left (navigate, then
+// dismiss), whenever the full line would exceed innerW, so no rendered row
+// ever overflows the requested --width (I3); cancel/logs never drop.
+// withActions is false only for the empty state (spec §6 rev): no job is
+// selected, so cancel/logs have nothing to act on and the footer is
+// dismiss-only.
 func footer(t dialog.Theme, hasCursor, withActions bool, innerW int) string {
 	key, word := keyWordStyles(t)
 
 	var segs []footerSegment
-	if hasCursor {
-		segs = append(segs, footerSegment{
-			name: "navigate", plain: "↑↓ navigate",
-			render: func(key, word lipgloss.Style) string { return dialog.KeyHint(key, word, "navigate", "↑↓") },
-		})
-	}
-	segs = append(segs, footerSegment{
-		name: "dismiss", plain: string(hintDismiss) + " dismiss",
-		render: func(key, word lipgloss.Style) string {
-			return dialog.KeyHint(key, word, "dismiss", string(hintDismiss))
-		},
-	})
 	if withActions {
 		segs = append(segs,
 			footerSegment{
@@ -317,6 +321,23 @@ func footer(t dialog.Theme, hasCursor, withActions bool, innerW int) string {
 				render: func(key, word lipgloss.Style) string { return dialog.KeyHint(key, word, "logs", string(hintEnter)) },
 			},
 		)
+	}
+	segs = append(segs, footerSegment{
+		name: "dismiss", plain: string(hintDismiss) + " dismiss",
+		render: func(key, word lipgloss.Style) string {
+			return dialog.KeyHint(key, word, "dismiss", string(hintDismiss))
+		},
+	})
+	if hasCursor {
+		segs = append(segs, footerSegment{
+			// Compact chord rendering mirroring dialog/choose.go's own
+			// "↑↓/jk move" hint: "↑↓" and "jk" both key-colored, "/" and
+			// " navigate" muted.
+			name: "navigate", plain: "↑↓/jk navigate",
+			render: func(key, word lipgloss.Style) string {
+				return key.Render("↑↓") + word.Render("/") + dialog.KeyHint(key, word, "navigate", "jk")
+			},
+		})
 	}
 
 	plainWidth := func(list []footerSegment) int {
@@ -381,6 +402,13 @@ func Render(jobsList []Job, cursor, width int, t dialog.Theme, resolver IconReso
 	}
 	if showDown {
 		rows = append(rows, centerText(string(overflowDown), innerW, t))
+	} else {
+		// One blank row before the footer — but only when the down-overflow
+		// indicator isn't already the last thing shown (the user's mocks:
+		// mocks 1-2 have the blank, the overflow mock goes indicator→footer
+		// directly). Keeps the non-overflow cases comfortably under the
+		// 17-row ceiling while the overflow worst case stays exactly 17.
+		rows = append(rows, "")
 	}
 
 	body := strings.Join(rows, "\n")

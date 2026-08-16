@@ -46,6 +46,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `jobs`: the live-session layout contract — the gutter is dynamic (single
+  task: border-inset + 2 spaces + icon, no reserved cursor column; ≥2 tasks:
+  2 spaces, `➜`/blank, 2 spaces, icon — the msg row and under-rule indent
+  follow suit), the bar's right cap always sits exactly 2 spaces from the
+  percent text (the bar flexes width to eat any field padding instead of
+  padding the text), percent renders without a decimal when integer-valued
+  and with one decimal otherwise (`57%`/`57.2%`), the footer reorders to
+  `cancel · logs · dismiss · navigate` (special-meaning hints first,
+  `navigate` now the compact `↑↓/jk navigate`) with its width-degrade order
+  REVERSED (drop `navigate` first, then `dismiss`; `cancel`/`logs` never
+  drop), and one blank row now separates the last entry from the footer
+  whenever the down-overflow indicator isn't already the last thing shown.
 - `jobs`: the dashboard title is now "Task runner" (was "Job runner") and
   its empty state reads "No task running" — user-visible copy only, the
   `jobs` subcommand, its flags, and the state-dir contract keep their

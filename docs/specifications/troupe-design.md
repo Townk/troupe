@@ -121,11 +121,22 @@ title + rule) then per job a 3-row entry —
 ```
 
 — bar `█` fill over `▔` baseline with `🭽`/`🭾` caps as mocked (0% keeps the
-left cap); percent `%.1f`. Cursor `➜` and the `↑↓ navigate` hint appear only
-with ≥2 jobs. Overflow: centered `􏁷`/`􏁸` rows when jobs exceed the window;
-centered scroll window (choose's `windowBounds` logic). Footer via KeyHint:
-`󱊷 dismiss · 󰘴 C cancel · 󰌑 logs` (+ `↑↓ navigate` when ≥2). No elapsed
-time; no log tail.
+left cap); percent is integer-valued with no decimal (`57%`) or fractional
+with one (`57.2%`), and the bar's right cap always sits exactly 2 columns
+from the percent text — the bar flexes width to absorb any gap a shorter
+percent string would otherwise leave, rather than padding the text. The
+gutter is dynamic: a single job reserves no cursor column at all
+(border-inset, 2 spaces, icon); ≥2 jobs show 2 spaces, `➜`/blank, 2 spaces,
+icon — the msg row and under-rule indent follow the bar's start column
+either way. Cursor `➜` and the navigate hint appear only with ≥2 jobs.
+Overflow: centered `􏁷`/`􏁸` rows when jobs exceed the window; centered scroll
+window (choose's `windowBounds` logic). One blank row separates the last
+entry (or its bottom overflow indicator) from the footer, except when the
+down-indicator is already the last thing shown. Footer via KeyHint,
+special-meaning hints first: `󰘴 C cancel · 󰌑 logs · 󱊷 dismiss` (+
+`↑↓/jk navigate` when ≥2), narrowing right to left — `navigate` first, then
+`dismiss` — whenever the line would overflow the requested width; `cancel`
+and `logs` never drop. No elapsed time; no log tail.
 
 **Interaction (renderer emits, caller orchestrates):**
 
@@ -154,6 +165,16 @@ owns the confirm dialog, the actual cancel, the log tab, and every re-launch.
 wire action) is retired in favor of the persistent empty state above; the
 title is now "Task runner" (user-visible copy only — the `jobs` subcommand,
 its flags, and the state-dir contract keep their names).*
+
+*Rev (live-session layout contract): the gutter is now dynamic (no reserved
+cursor column with a single job); the bar always keeps exactly a 2-column
+gap before the percent text by flexing its own width instead of padding the
+text; percent drops its decimal when integer-valued; the footer reorders to
+cancel/logs/dismiss/navigate with a REVERSED width-degrade order (navigate
+drops first, then dismiss; cancel/logs never drop) and a compact
+`↑↓/jk navigate` hint; and a blank row now separates the last entry from the
+footer except when the down-overflow indicator is already the last row
+shown.*
 
 ## 7. Testing
 

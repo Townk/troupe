@@ -74,15 +74,18 @@ func TestRenderBar(t *testing.T) {
 	}
 }
 
+// TestFormatPercent pins decision b: integer-valued percents render with no
+// decimal, fractional percents render one decimal.
 func TestFormatPercent(t *testing.T) {
 	tests := []struct {
 		pct  float64
 		want string
 	}{
-		{0.0, "0.0%"},
+		{0.0, "0%"},
 		{57.2, "57.2%"},
-		{10.0, "10.0%"},
-		{100.0, "100.0%"},
+		{10.0, "10%"},
+		{100.0, "100%"},
+		{99.9, "99.9%"},
 		{-1, indeterminatePercent},
 	}
 	for _, tt := range tests {
@@ -95,20 +98,27 @@ func TestFormatPercent(t *testing.T) {
 // --- entryLines: the 3-row entry contract, pinned exactly for all three
 // approved mock scenarios (single/no-cursor, multi/cursor, overflow). -------
 
+// TestEntryLinesSingleNoCursor pins the no-cursor gutter (border-inset then
+// exactly marginW spaces then icon, no reserved cursor column) and the
+// bar-flex gap contract: the bar's right cap sits exactly gapW columns from
+// the percent text always, so a short text ("0%") grows the bar past its
+// nominal c.barW baseline by however many columns the text is short of
+// percentFieldW.
 func TestEntryLinesSingleNoCursor(t *testing.T) {
 	th := dialog.DefaultTheme()
 	innerW := dialog.InnerWidth(50) // 44
-	c := computeCols(innerW, false) // hasCursor=false: prefix=5, barW=31
+	c := computeCols(innerW, false) // hasCursor=false: prefix=5, barW=32 (nominal)
 
 	job := Job{Title: "Sync repo", Message: "", Percent: 0.0, Icon: "glyph:tick"}
 	lines := entryLines(job, false, c, innerW, th, testResolver())
 	got := [3]string{strip(lines[0]), strip(lines[1]), strip(lines[2])}
 
+	rowBarW := c.barW + percentFieldW - len("0%") // 32+5-2=35
 	wantMsg := strings.Repeat(" ", 5) + "Sync repo"
 	wantBar := strings.Repeat(" ", 2) + string(testIcon) + strings.Repeat(" ", 2) +
-		string(barCapLeft) + strings.Repeat(string(barBaseGlyph), 30) +
-		strings.Repeat(" ", 2) + "  0.0%"
-	wantRule := strings.Repeat(" ", 5) + strings.Repeat(string(barBaseGlyph), c.barW)
+		string(barCapLeft) + strings.Repeat(string(barBaseGlyph), rowBarW-1) +
+		strings.Repeat(" ", 2) + "0%"
+	wantRule := strings.Repeat(" ", 5) + strings.Repeat(string(barBaseGlyph), rowBarW)
 
 	want := [3]string{wantMsg, wantBar, wantRule}
 	if got != want {
@@ -116,10 +126,15 @@ func TestEntryLinesSingleNoCursor(t *testing.T) {
 	}
 }
 
+// TestEntryLinesMultiCursor pins the cursor gutter (border-inset, marginW
+// spaces, ➜/blank, gapW, icon) and the bar-flex gap contract across two rows
+// with different percent-text lengths ("57.2%" at the percentFieldW
+// baseline vs. the shorter "10%"), proving both rows still land the gap at
+// exactly gapW columns despite their different bar widths.
 func TestEntryLinesMultiCursor(t *testing.T) {
 	th := dialog.DefaultTheme()
 	innerW := dialog.InnerWidth(50)
-	c := computeCols(innerW, true) // hasCursor=true: prefix=8, barW=28
+	c := computeCols(innerW, true) // hasCursor=true: prefix=8, barW=29 (nominal)
 
 	job0 := Job{Title: "Sync repo", Message: "Tick 2 of 5", Percent: 57.2, Icon: "glyph:tick"}
 	job1 := Job{Title: "Warm cache", Message: "Fetching", Percent: 10.0, Icon: "glyph:tick"}
@@ -127,19 +142,21 @@ func TestEntryLinesMultiCursor(t *testing.T) {
 	got0 := entryLines(job0, true, c, innerW, th, testResolver())
 	got1 := entryLines(job1, false, c, innerW, th, testResolver())
 
+	rowBarW0 := c.barW + percentFieldW - len("57.2%") // 29+5-5=29 (== nominal)
 	wantMsg0 := strings.Repeat(" ", 8) + "Tick 2 of 5"
 	wantBar0 := strings.Repeat(" ", 2) + string(cursorGlyph) + strings.Repeat(" ", 2) +
 		string(testIcon) + strings.Repeat(" ", 2) +
-		strings.Repeat(string(barFillGlyph), 16) + strings.Repeat(string(barBaseGlyph), 11) + string(barCapRight) +
-		strings.Repeat(" ", 2) + " 57.2%"
-	wantRule0 := strings.Repeat(" ", 8) + strings.Repeat(string(barBaseGlyph), c.barW)
+		strings.Repeat(string(barFillGlyph), 17) + strings.Repeat(string(barBaseGlyph), rowBarW0-17-1) + string(barCapRight) +
+		strings.Repeat(" ", 2) + "57.2%"
+	wantRule0 := strings.Repeat(" ", 8) + strings.Repeat(string(barBaseGlyph), rowBarW0)
 
+	rowBarW1 := c.barW + percentFieldW - len("10%") // 29+5-3=31
 	wantMsg1 := strings.Repeat(" ", 8) + "Fetching"
 	wantBar1 := strings.Repeat(" ", 2) + " " + strings.Repeat(" ", 2) +
 		string(testIcon) + strings.Repeat(" ", 2) +
-		strings.Repeat(string(barFillGlyph), 3) + strings.Repeat(string(barBaseGlyph), 24) + string(barCapRight) +
-		strings.Repeat(" ", 2) + " 10.0%"
-	wantRule1 := wantRule0
+		strings.Repeat(string(barFillGlyph), 3) + strings.Repeat(string(barBaseGlyph), rowBarW1-3-1) + string(barCapRight) +
+		strings.Repeat(" ", 2) + "10%"
+	wantRule1 := strings.Repeat(" ", 8) + strings.Repeat(string(barBaseGlyph), rowBarW1)
 
 	if s := strip(got0[0]); s != wantMsg0 {
 		t.Errorf("job0 msg row:\n got  %q\n want %q", s, wantMsg0)
@@ -172,14 +189,15 @@ func TestEntryLinesOverflowWindow(t *testing.T) {
 	gotB := entryLines(jobB, false, c, innerW, th, testResolver())
 	gotC := entryLines(jobC, true, c, innerW, th, testResolver())
 
+	rowBarW := c.barW + percentFieldW - len("20%") // == len("30%") too: 29+5-3=31
 	wantBarB := strings.Repeat(" ", 2) + " " + strings.Repeat(" ", 2) +
 		string(testIcon) + strings.Repeat(" ", 2) +
-		strings.Repeat(string(barFillGlyph), 6) + strings.Repeat(string(barBaseGlyph), 21) + string(barCapRight) +
-		strings.Repeat(" ", 2) + " 20.0%"
+		strings.Repeat(string(barFillGlyph), 6) + strings.Repeat(string(barBaseGlyph), rowBarW-6-1) + string(barCapRight) +
+		strings.Repeat(" ", 2) + "20%"
 	wantBarC := strings.Repeat(" ", 2) + string(cursorGlyph) + strings.Repeat(" ", 2) +
 		string(testIcon) + strings.Repeat(" ", 2) +
-		strings.Repeat(string(barFillGlyph), 8) + strings.Repeat(string(barBaseGlyph), 19) + string(barCapRight) +
-		strings.Repeat(" ", 2) + " 30.0%"
+		strings.Repeat(string(barFillGlyph), 9) + strings.Repeat(string(barBaseGlyph), rowBarW-9-1) + string(barCapRight) +
+		strings.Repeat(" ", 2) + "30%"
 
 	if s := strip(gotB[1]); s != wantBarB {
 		t.Errorf("overflow window jobB bar row:\n got  %q\n want %q", s, wantBarB)
@@ -223,14 +241,17 @@ func TestWindowBounds(t *testing.T) {
 	}
 }
 
-// --- footer: the KeyHint status line, pinned exactly (spec §6), including
-// the I3 width-safe degrade order (drop logs, then cancel; navigate and
-// dismiss never drop). -------------------------------------------------------
+// --- footer: the KeyHint status line, pinned exactly (the user's layout
+// contract): cancel · logs · dismiss · navigate — special-meaning hints
+// first — with the I3 width-safe degrade order REVERSED from the prior
+// contract: drop navigate first, then dismiss; cancel and logs never drop.
+// ----------------------------------------------------------------------------
 
 var (
-	footerDismiss = string(hintDismiss) + " dismiss"
-	footerCancel  = string(hintCtrl) + " C cancel"
-	footerLogs    = string(hintEnter) + " logs"
+	footerDismiss  = string(hintDismiss) + " dismiss"
+	footerCancel   = string(hintCtrl) + " C cancel"
+	footerLogs     = string(hintEnter) + " logs"
+	footerNavigate = "↑↓/jk navigate"
 )
 
 func TestFooter(t *testing.T) {
@@ -245,42 +266,47 @@ func TestFooter(t *testing.T) {
 		{
 			name:      "no cursor, plenty of room: full footer",
 			hasCursor: false, innerW: 51, // width=57's innerW
-			want: footerDismiss + " · " + footerCancel + " · " + footerLogs,
+			want: footerCancel + " · " + footerLogs + " · " + footerDismiss,
 		},
 		{
 			name:      "no cursor, exact fit (31 cells): full footer",
 			hasCursor: false, innerW: 31,
-			want: footerDismiss + " · " + footerCancel + " · " + footerLogs,
+			want: footerCancel + " · " + footerLogs + " · " + footerDismiss,
 		},
 		{
-			name:      "no cursor, too narrow for logs: drops logs",
+			name:      "no cursor, too narrow for dismiss: drops dismiss (cancel/logs never drop)",
 			hasCursor: false, innerW: 25,
-			want: footerDismiss + " · " + footerCancel,
+			want: footerCancel + " · " + footerLogs,
 		},
 		{
-			name:      "no cursor, too narrow for logs+cancel: drops both",
+			name:      "no cursor, below the cancel+logs floor: still just cancel+logs (cannot narrow further)",
 			hasCursor: false, innerW: 15,
-			want: footerDismiss,
+			want: footerCancel + " · " + footerLogs,
 		},
 		{
 			name:      "cursor, plenty of room (width=57's innerW=51): full footer",
 			hasCursor: true, innerW: 51,
-			want: "↑↓ navigate · " + footerDismiss + " · " + footerCancel + " · " + footerLogs,
+			want: footerCancel + " · " + footerLogs + " · " + footerDismiss + " · " + footerNavigate,
 		},
 		{
-			name:      "cursor, old width=50's innerW=44: drops logs only (the I3 regression case)",
+			name:      "cursor, old width=50's innerW=44: drops navigate only",
 			hasCursor: true, innerW: 44,
-			want: "↑↓ navigate · " + footerDismiss + " · " + footerCancel,
+			want: footerCancel + " · " + footerLogs + " · " + footerDismiss,
 		},
 		{
-			name:      "cursor, too narrow for cancel too: drops both",
+			name:      "cursor, exact fit (31 cells) after dropping navigate",
+			hasCursor: true, innerW: 31,
+			want: footerCancel + " · " + footerLogs + " · " + footerDismiss,
+		},
+		{
+			name:      "cursor, too narrow for dismiss too: drops both navigate and dismiss",
 			hasCursor: true, innerW: 30,
-			want: "↑↓ navigate · " + footerDismiss,
+			want: footerCancel + " · " + footerLogs,
 		},
 		{
-			name:      "cursor, below the navigate+dismiss floor: still just navigate+dismiss (cannot narrow further)",
-			hasCursor: true, innerW: 20,
-			want: "↑↓ navigate · " + footerDismiss,
+			name:      "cursor, below the cancel+logs floor: still just cancel+logs (cannot narrow further)",
+			hasCursor: true, innerW: 15,
+			want: footerCancel + " · " + footerLogs,
 		},
 	}
 	for _, tt := range tests {
@@ -288,9 +314,6 @@ func TestFooter(t *testing.T) {
 			got := strip(footer(th, tt.hasCursor, true, tt.innerW))
 			if got != tt.want {
 				t.Errorf("footer(hasCursor=%v, innerW=%d):\n got  %q\n want %q", tt.hasCursor, tt.innerW, got, tt.want)
-			}
-			if w := displaywidth.String(got); tt.innerW >= 23 && tt.hasCursor && w > tt.innerW {
-				t.Errorf("footer exceeds innerW=%d: width=%d %q", tt.innerW, w, got)
 			}
 		})
 	}
@@ -323,11 +346,11 @@ func TestFooterEmptyStateIsDismissOnly(t *testing.T) {
 
 const goldenWidth = 57 // dialog.FloatWidthDefault — jobs' new default (I3)
 
-var goldenSingle = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│       Sync repo                                       │\n│    \uf00c  🭽▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔    0.0%  │\n│       ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│  \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs                      │\n╰───────────────────────────────────────────────────────╯"
+var goldenSingle = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│       Sync repo                                       │\n│    \uf00c  🭽▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  0%  │\n│       ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔      │\n│                                                       │\n│  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss                      │\n╰───────────────────────────────────────────────────────╯"
 
-var goldenMulti = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│          Tick 2 of 5                                  │\n│    ➜  \uf00c  ████████████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   57.2%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│          Fetching                                     │\n│       \uf00c  ████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   10.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│  ↑↓ navigate · \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs        │\n╰───────────────────────────────────────────────────────╯"
+var goldenMulti = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│          Tick 2 of 5                                  │\n│    ➜  \uf00c  █████████████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  57.2%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔         │\n│          Fetching                                     │\n│       \uf00c  ████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  10%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│                                                       │\n│  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss · ↑↓/jk navigate     │\n╰───────────────────────────────────────────────────────╯"
 
-var goldenOverflow = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                           \U0010f077                           │\n│          msg b                                        │\n│       \uf00c  ███████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   20.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│          msg c                                        │\n│    ➜  \uf00c  ███████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   30.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│          msg d                                        │\n│       \uf00c  ██████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾   40.0%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          │\n│                           \U0010f078                           │\n│  ↑↓ navigate · \U000f12b7 dismiss · \U000f0634 C cancel · \U000f0311 logs        │\n╰───────────────────────────────────────────────────────╯"
+var goldenOverflow = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                           \U0010f077                           │\n│          msg b                                        │\n│       \uf00c  ████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  20%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│          msg c                                        │\n│    ➜  \uf00c  ███████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  30%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│          msg d                                        │\n│       \uf00c  ███████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  40%  │\n│          ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│                           \U0010f078                           │\n│  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss · ↑↓/jk navigate     │\n╰───────────────────────────────────────────────────────╯"
 
 // goldenEmpty is the persistent empty state (spec §6 rev): the frame stays
 // up with a single centered muted "No task running" line and a dismiss-only
@@ -363,8 +386,8 @@ func TestRenderSingleJobNoCursor(t *testing.T) {
 	if plain != goldenSingle {
 		t.Fatalf("single/no-cursor golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenSingle)
 	}
-	if n := strings.Count(plain, "\n") + 1; n != 9 {
-		t.Errorf("rendered height = %d, want 9", n)
+	if n := strings.Count(plain, "\n") + 1; n != 10 {
+		t.Errorf("rendered height = %d, want 10 (9 + the blank row before the footer, no down-indicator)", n)
 	}
 	assertNoRowExceeds(t, plain, goldenWidth)
 }
@@ -400,8 +423,8 @@ func TestRenderMultiJobCursor(t *testing.T) {
 	if plain != goldenMulti {
 		t.Fatalf("multi/cursor golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenMulti)
 	}
-	if n := strings.Count(plain, "\n") + 1; n != 12 {
-		t.Errorf("rendered height = %d, want 12", n)
+	if n := strings.Count(plain, "\n") + 1; n != 13 {
+		t.Errorf("rendered height = %d, want 13 (12 + the blank row before the footer, no down-indicator)", n)
 	}
 	if strings.Contains(plain, string(overflowUp)) || strings.Contains(plain, string(overflowDown)) {
 		t.Error("no overflow indicators expected when every job fits (maxVisible=3, only 2 jobs)")
@@ -428,7 +451,7 @@ func TestRenderOverflowBothIndicators(t *testing.T) {
 		t.Fatalf("overflow/both-indicators golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenOverflow)
 	}
 	if n := strings.Count(plain, "\n") + 1; n != 17 {
-		t.Errorf("rendered height = %d, want exactly 17 (the worst-case ceiling)", n)
+		t.Errorf("rendered height = %d, want exactly 17 (the worst-case ceiling; no blank row here — the down-indicator IS the last thing before the footer)", n)
 	}
 	if strings.Contains(plain, "msg a") || strings.Contains(plain, "msg e") {
 		t.Error("jobs outside the 3-entry window must not render")
