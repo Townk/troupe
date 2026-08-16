@@ -46,8 +46,8 @@ func runJobsCmd(args []string) int {
 		symbolsDBDefault = v // set-but-empty wins, same convention as the theme flags
 	}
 
-	var stateRoot, symbolsDB string
-	var width int
+	var stateRoot, symbolsDB, selectID string
+	var width, launchedHeight int
 	var measure bool
 	fs.StringVar(&stateRoot, "state-root", defaultJobsStateRoot(), "job-runner state directory (one subdir per job)")
 	fs.StringVar(&symbolsDB, "symbols-db", symbolsDBDefault, "Nerd Font symbols database for glyph:<name> icon resolution (env "+jobsSymbolsDBEnv+")")
@@ -58,16 +58,20 @@ func runJobsCmd(args []string) int {
 	// narrower --width a caller passes explicitly.
 	fs.IntVar(&width, "width", dialog.FloatWidthDefault, "pane width for measurement/sizing")
 	fs.BoolVar(&measure, "measure", false, "print the rendered height for the current live-task count and exit (no TUI)")
+	fs.IntVar(&launchedHeight, "launched-height", 0, "full-frame height the popup was launched at; on divergence, quit with the resize action (0/absent: never)")
+	fs.StringVar(&selectID, "select", "", "job id to start the cursor on, if still live (resize relaunch cursor preservation)")
 	_, code, done := parse(fs, args)
 	if done {
 		return code
 	}
 
 	o := jobs.Options{
-		Theme:     *theme,
-		StateRoot: stateRoot,
-		Resolver:  jobs.NewSQLiteResolver(symbolsDB),
-		Width:     width,
+		Theme:          *theme,
+		StateRoot:      stateRoot,
+		Resolver:       jobs.NewSQLiteResolver(symbolsDB),
+		Width:          width,
+		LaunchedHeight: launchedHeight,
+		Select:         selectID,
 	}
 
 	if measure {
@@ -88,6 +92,15 @@ func runJobsCmd(args []string) int {
 	switch out.Action {
 	case "cancel", "logs":
 		fmt.Printf("%s\t%s\n", out.Action, out.ID)
+	case "resize":
+		// The resize line stays bare when no job is selected; the ID is
+		// APPENDED (not required) so the driver can pass it back via
+		// --select on the relaunch (spec §6, resize wire).
+		if out.ID != "" {
+			fmt.Printf("resize\t%s\n", out.ID)
+		} else {
+			fmt.Println("resize")
+		}
 	}
 	return exitOK
 }

@@ -1,11 +1,14 @@
 // model.go is the bubbletea model driving `troupe jobs`: a 250ms poll of the
-// state directory, cursor movement, and the three terminal actions (spec §6
-// rev: dismiss/cancel/logs — the dashboard is persistent, so there is no
+// state directory, cursor movement, and the terminal actions (spec §6 rev:
+// dismiss/cancel/logs/resize — the dashboard is persistent, so there is no
 // auto-close action anymore; an empty scan just renders the empty state and
 // keeps polling). The widget renders and reflects only — it never cancels a
 // job, tails logs, or re-launches anything; the caller (the chezmoi
 // job-runner driver) does that in response to the ONE action line this
-// widget prints to stdout.
+// widget prints to stdout. resize is the one exception to "reflects only":
+// tmux popups cannot resize after launch, so when the rendered frame height
+// drifts from the height the caller launched the popup at (--launched-height),
+// the widget quits and asks its host to re-measure and relaunch it.
 package jobs
 
 import (
@@ -29,13 +32,27 @@ type Options struct {
 	StateRoot string
 	Resolver  IconResolver
 	Width     int
+
+	// LaunchedHeight is the full-frame render height (lines) the caller's
+	// popup was actually sized to at launch. 0 (the zero value, and every
+	// inline/non-popup caller) means "never emit resize" — tmux popups are
+	// the only launch shape that can't resize itself after the fact, so
+	// only a caller that passes this opts into the divergence check at all.
+	LaunchedHeight int
+
+	// Select is a job id to start the cursor on, when it is still live at
+	// startup — the resize wire's cursor-preservation half: the caller
+	// re-launches this same widget after a relaunch and hands back the id
+	// the resize outcome carried, so the new instance's cursor lands back
+	// where the user left it instead of resetting to the top.
+	Select string
 }
 
 // Outcome is what the widget hands back to the caller: at most one action.
 // The zero value (Action == "") is the dismiss outcome (ESC/q): empty stdout.
 type Outcome struct {
-	Action string // "" (dismiss) | "cancel" | "logs"
-	ID     string // the selected job's id ("cancel"/"logs" only)
+	Action string // "" (dismiss) | "cancel" | "logs" | "resize"
+	ID     string // the selected job's id ("cancel"/"logs" always; "resize" only when a job is selected)
 }
 
 // pollTickMsg fires every pollEvery to re-scan the state directory.
@@ -57,6 +74,14 @@ type model struct {
 
 	outcome  Outcome
 	quitting bool
+
+	// heightDivergent is the resize debounce: set once the rendered height
+	// first differs from opts.LaunchedHeight, cleared the moment a poll
+	// finds them equal again. Only a SECOND consecutive divergent poll
+	// fires the resize outcome — a lone divergent tick is treated as a
+	// mid-transition frame (e.g. a job's row count about to settle back),
+	// not a real content-height change.
+	heightDivergent bool
 }
 
 func newModel(o Options) model {
@@ -66,7 +91,23 @@ func newModel(o Options) model {
 	if jobsList, err := Scan(o.StateRoot); err == nil {
 		m.jobsList = jobsList
 	}
+	// Cursor preservation across a resize relaunch: start on the job the
+	// caller says was selected before, if it's still live.
+	if o.Select != "" {
+		for i, j := range m.jobsList {
+			if j.ID == o.Select {
+				m.cursor = i
+				break
+			}
+		}
+	}
 	return m
+}
+
+// height returns the current full-frame render height (lines), the same
+// measure Measure uses for --measure.
+func (m model) height() int {
+	return strings.Count(m.render(), "\n") + 1
 }
 
 func (m model) Init() tea.Cmd {
@@ -99,6 +140,25 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.cursor < 0 {
 			m.cursor = 0
 		}
+
+		// The resize wire (0/absent LaunchedHeight means "never emit
+		// resize" — every inline caller): compare THIS poll's full-frame
+		// height against the height the caller's popup was launched at,
+		// debounced across one extra tick so a mid-transition frame can't
+		// flap the popup.
+		if m.opts.LaunchedHeight > 0 {
+			if m.height() != m.opts.LaunchedHeight {
+				if m.heightDivergent {
+					m.outcome = Outcome{Action: "resize", ID: m.selectedID()}
+					m.quitting = true
+					return m, tea.Quit
+				}
+				m.heightDivergent = true
+			} else {
+				m.heightDivergent = false
+			}
+		}
+
 		return m, pollCmd()
 
 	case tea.KeyPressMsg:
@@ -166,6 +226,5 @@ func Run(o Options) (Outcome, error) {
 // (`troupe jobs --measure`, spec §6). ANSI escapes contain no newlines, so
 // no stripping is required — mirrors dialog's measureHeight.
 func Measure(o Options) int {
-	m := newModel(o)
-	return strings.Count(m.render(), "\n") + 1
+	return newModel(o).height()
 }

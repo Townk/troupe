@@ -56,6 +56,36 @@ func TestJobsOptionsMapping(t *testing.T) {
 // (57), not the old 50 — at 50 the >=2-job footer's 45 display cells
 // exceeded InnerWidth(50)=44, so lipgloss stretched the frame a column past
 // the requested --width.
+// TestJobsResizeFlagsMapping (the resize wire): --launched-height and
+// --select both reach jobs.Options untouched, and their absence maps to the
+// "never emit resize" / "no starting selection" zero values.
+func TestJobsResizeFlagsMapping(t *testing.T) {
+	got := stubJobsWidget(t, jobs.Outcome{}, nil)
+	code, _, _ := runTroupe("jobs", "--launched-height", "17", "--select", "job-9")
+	if code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if got.LaunchedHeight != 17 {
+		t.Errorf("LaunchedHeight = %d, want 17", got.LaunchedHeight)
+	}
+	if got.Select != "job-9" {
+		t.Errorf("Select = %q, want job-9", got.Select)
+	}
+}
+
+func TestJobsResizeFlagsDefaultToNever(t *testing.T) {
+	got := stubJobsWidget(t, jobs.Outcome{}, nil)
+	if code, _, _ := runTroupe("jobs"); code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if got.LaunchedHeight != 0 {
+		t.Errorf("default LaunchedHeight = %d, want 0 (never emit resize)", got.LaunchedHeight)
+	}
+	if got.Select != "" {
+		t.Errorf("default Select = %q, want empty", got.Select)
+	}
+}
+
 func TestJobsDefaultWidth(t *testing.T) {
 	got := stubJobsWidget(t, jobs.Outcome{}, nil)
 	if code, _, _ := runTroupe("jobs"); code != exitOK {
@@ -167,6 +197,8 @@ func TestJobsActionStdout(t *testing.T) {
 		{"dismiss: empty stdout", jobs.Outcome{}, exitOK, ""},
 		{"cancel: id on stdout", jobs.Outcome{Action: "cancel", ID: "job-1"}, exitOK, "cancel\tjob-1\n"},
 		{"logs: id on stdout", jobs.Outcome{Action: "logs", ID: "job-1"}, exitOK, "logs\tjob-1\n"},
+		{"resize with a selected id: bare word + tab + id", jobs.Outcome{Action: "resize", ID: "job-1"}, exitOK, "resize\tjob-1\n"},
+		{"resize with no selection: bare word only", jobs.Outcome{Action: "resize"}, exitOK, "resize\n"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

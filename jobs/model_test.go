@@ -223,6 +223,139 @@ func TestMeasureMatchesRenderedHeight(t *testing.T) {
 	}
 }
 
+// --- resize wire (spec §6: --launched-height / --select) -----------------
+
+// TestModelResizeAbsentLaunchedHeightNeverFires: LaunchedHeight's zero
+// value (every inline caller, and any popup caller that never passed the
+// flag) must never emit resize, no matter how much the rendered height
+// actually drifts across polls.
+func TestModelResizeAbsentLaunchedHeightNeverFires(t *testing.T) {
+	root := t.TempDir()
+	writeJobDir(t, root, "a", `{"title":"a"}`, "1 0 working", false)
+	o := Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50}
+	m := newModel(o)
+	if m.opts.LaunchedHeight != 0 {
+		t.Fatalf("setup: LaunchedHeight = %d, want 0", m.opts.LaunchedHeight)
+	}
+
+	// Drop to zero jobs — a real height change (entry rows -> empty state)
+	// — across two consecutive polls (past the debounce window).
+	if err := os.WriteFile(filepath.Join(root, "a", "result"), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		m2, _ := m.Update(pollTickMsg{})
+		m = m2.(model)
+		if m.quitting || m.outcome != (Outcome{}) {
+			t.Fatalf("LaunchedHeight=0 must never emit resize, got quitting=%v outcome=%+v", m.quitting, m.outcome)
+		}
+	}
+}
+
+// TestModelResizeDivergenceEmitsResizeAfterDebounce: a height that differs
+// from LaunchedHeight must NOT fire on the first divergent poll (mid-
+// transition debounce) but must fire on the second consecutive one, with
+// the selected job's id riding along (cursor preservation).
+func TestModelResizeDivergenceEmitsResizeAfterDebounce(t *testing.T) {
+	root := t.TempDir()
+	writeJobDir(t, root, "job-a", `{"title":"a"}`, "1 0 working", false)
+	writeJobDir(t, root, "job-b", `{"title":"b"}`, "1 0 working", false)
+	launched := Measure(Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50})
+
+	o := Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50, LaunchedHeight: launched}
+	m := newModel(o)
+	m2, _ := m.Update(key('j')) // move cursor onto job-b
+	m = m2.(model)
+	if id := m.selectedID(); id != "job-b" {
+		t.Fatalf("setup: selectedID = %q, want job-b", id)
+	}
+
+	// A third job appears: the rendered height grows past `launched`.
+	writeJobDir(t, root, "job-c", `{"title":"c"}`, "1 0 working", false)
+
+	// First divergent poll: debounced, must NOT fire yet.
+	m2, cmd := m.Update(pollTickMsg{})
+	m = m2.(model)
+	if m.quitting || m.outcome != (Outcome{}) {
+		t.Fatalf("first divergent poll must be debounced, got quitting=%v outcome=%+v", m.quitting, m.outcome)
+	}
+	if !m.heightDivergent {
+		t.Fatal("first divergent poll must record heightDivergent")
+	}
+	if cmd == nil {
+		t.Fatal("debounced poll must still re-arm the next tick")
+	}
+
+	// Second consecutive divergent poll: fires, carrying the selected id.
+	m2, cmd = m.Update(pollTickMsg{})
+	m = m2.(model)
+	if !m.quitting {
+		t.Fatal("second consecutive divergent poll must quit")
+	}
+	if m.outcome != (Outcome{Action: "resize", ID: "job-b"}) {
+		t.Errorf("outcome = %+v, want resize/job-b", m.outcome)
+	}
+	if cmd == nil {
+		t.Fatal("resize must return tea.Quit")
+	}
+}
+
+// TestModelResizeDebounceResetsOnConvergence: a single divergent tick that
+// converges back before a second one must NOT fire — and a later, fresh
+// divergence still needs its own two consecutive ticks.
+func TestModelResizeDebounceResetsOnConvergence(t *testing.T) {
+	root := t.TempDir()
+	writeJobDir(t, root, "job-a", `{"title":"a"}`, "1 0 working", false)
+	launched := Measure(Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50})
+
+	o := Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50, LaunchedHeight: launched}
+	m := newModel(o)
+
+	// Diverge for one tick (job-b appears)...
+	writeJobDir(t, root, "job-b", `{"title":"b"}`, "1 0 working", false)
+	m2, _ := m.Update(pollTickMsg{})
+	m = m2.(model)
+	if !m.heightDivergent {
+		t.Fatal("expected heightDivergent after the first divergent poll")
+	}
+
+	// ...then converge back (job-b finishes) before the second tick.
+	if err := os.WriteFile(filepath.Join(root, "job-b", "result"), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m2, _ = m.Update(pollTickMsg{})
+	m = m2.(model)
+	if m.quitting || m.outcome != (Outcome{}) {
+		t.Fatalf("convergence must cancel the pending resize, got quitting=%v outcome=%+v", m.quitting, m.outcome)
+	}
+	if m.heightDivergent {
+		t.Fatal("heightDivergent must clear once heights match again")
+	}
+}
+
+// TestModelSelectHonoredAtStartup: --select places the cursor on the given
+// job id when it is live at startup (the resize relaunch's cursor
+// preservation half).
+func TestModelSelectHonoredAtStartup(t *testing.T) {
+	o := testOpts(t, "job-a", "job-b", "job-c")
+	o.Select = "job-b"
+	m := newModel(o)
+	if id := m.selectedID(); id != "job-b" {
+		t.Errorf("selectedID = %q, want job-b (honoring --select)", id)
+	}
+}
+
+// TestModelSelectMissingIDFallsBackToTop: a --select id that isn't live
+// falls back to the default cursor (0), not an out-of-range cursor.
+func TestModelSelectMissingIDFallsBackToTop(t *testing.T) {
+	o := testOpts(t, "job-a", "job-b")
+	o.Select = "gone"
+	m := newModel(o)
+	if m.cursor != 0 {
+		t.Errorf("cursor = %d, want 0 (unmatched --select falls back to top)", m.cursor)
+	}
+}
+
 func splitLinesForTest(s string) []string {
 	var lines []string
 	start := 0

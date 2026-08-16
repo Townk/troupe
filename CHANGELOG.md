@@ -43,6 +43,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bottom-edge rule — renders in, added to the shared theme flag table
   (docgen man/completion coverage included). Defaults to the theme's
   Catppuccin green.
+- `jobs`: the resize wire. tmux popups can't resize after launch, and the
+  persistent dashboard's content height changes (tasks appear/finish, the
+  empty state) — `--launched-height <n>` (0/absent: never emit resize)
+  compares the widget's current full-frame render height against `<n>`
+  after each poll and, once that divergence has held for one extra poll
+  tick (debounced against mid-transition flapping), quits with the new
+  `resize` action so the caller can re-measure and relaunch the popup.
+  `--select <id>` starts the cursor on `<id>` if it's still live, and the
+  CLI appends it to the resize line (`resize\t<id>`) whenever a job is
+  selected when it fires, so a caller round-tripping that id back through
+  `--select` on the relaunch keeps the user's selection across the resize.
 
 ### Changed
 

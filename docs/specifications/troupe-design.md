@@ -147,19 +147,36 @@ and `logs` never drop. No elapsed time; no log tail.
 | `Ctrl+C` | exit 0, stdout `cancel\t<id>` (the selected job) |
 | `Enter` | exit 0, stdout `logs\t<id>` |
 
-The dashboard is persistent: it does not exit on its own. A scan that finds
-no live job — summoned with none running, or after the last one drains —
-renders a single centered muted `No task running` line and a dismiss-only
-footer, and keeps polling; a job appearing on a later poll renders live
-again. The action wire is now exactly `cancel\t<id>` / `logs\t<id>` /
-nothing (dismiss) — the ~1s completed beat and its `empty` action are
-retired.
+The dashboard is persistent: it does not exit on its own except for the
+resize wire below. A scan that finds no live job — summoned with none
+running, or after the last one drains — renders a single centered muted
+`No task running` line and a dismiss-only footer, and keeps polling; a job
+appearing on a later poll renders live again. The action wire is exactly
+`cancel\t<id>` / `logs\t<id>` / `resize[\t<id>]` / nothing (dismiss) — the
+~1s completed beat and its `empty` action are retired.
+
+**Resize:** tmux popups cannot resize after launch, and this dashboard's
+content height changes (jobs appear/finish, the empty state). `--launched-
+height <n>` tells the widget the full-frame height its popup was actually
+sized to at launch (0/absent, the default — every inline caller included —
+means "never emit resize"). After each poll, the widget compares its
+CURRENT full-frame render height against `<n>`; once that comparison has
+differed for one full extra poll tick in a row (debounced — a single
+divergent tick is treated as a mid-transition frame, not a real content
+change), the widget quits with the resize action so the caller can
+re-measure and relaunch it: `resize` alone, or `resize\t<id>` when a job is
+selected at the moment it fires. `--select <id>` is the matching
+cursor-preservation half — at startup, if `<id>` is still a live job, the
+cursor starts there instead of at the top — so a caller round-tripping the
+resize line's `<id>` back through `--select` on the relaunch keeps the
+user's selection across the resize.
 
 `--measure` prints the rendered height for the current job count (float
 sizing), like its dialog siblings.
 
 The caller (the chezmoi driver, spec'd in the job-runner document §6 rev 3)
-owns the confirm dialog, the actual cancel, the log tab, and every re-launch.
+owns the confirm dialog, the actual cancel, the log tab, and every
+re-launch — including the resize relaunch above.
 
 *Rev (this change): the dashboard's auto-close (completed beat + `empty`
 wire action) is retired in favor of the persistent empty state above; the
@@ -175,6 +192,13 @@ drops first, then dismiss; cancel/logs never drop) and a compact
 `↑↓/jk navigate` hint; and a blank row now separates the last entry from the
 footer except when the down-overflow indicator is already the last row
 shown.*
+
+*Rev (resize wire): tmux popups can't resize themselves after launch, so
+the dashboard now asks its host to. New `--launched-height <n>` (0/absent:
+never emit resize) and `--select <id>` (start the cursor on `<id>` if
+still live) flags; the action wire gains `resize[\t<id>]`, debounced one
+poll tick past the first divergence to avoid mid-transition flapping. The
+caller owns the actual relaunch, same as every other action.*
 
 ## 7. Testing
 

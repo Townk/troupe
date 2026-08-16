@@ -99,6 +99,12 @@ pane width for measurement/sizing
 .TP
 \fB\-\-measure\fR
 print the rendered height for the current live\-task count and exit (no TUI)
+.TP
+\fB\-\-launched\-height\fR \fI<n>\fR
+full\-frame height the popup was launched at; on divergence, quit with the resize action (0/absent: never)
+.TP
+\fB\-\-select\fR \fI<id>\fR
+job id to start the cursor on, if still live (resize relaunch cursor preservation)
 .SH "FLAGS (every subcommand)"
 .PP
 Every subcommand except jobs additionally accepts (jobs has no

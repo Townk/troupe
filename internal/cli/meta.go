@@ -115,6 +115,8 @@ var Commands = []Command{
 			{Name: "symbols-db", Arg: "<file>", Summary: "Nerd Font symbols database for glyph:<name> icon resolution", Env: jobsSymbolsDBEnv},
 			{Name: "width", Arg: "<cols>", Summary: "pane width for measurement/sizing"},
 			{Name: "measure", Summary: "print the rendered height for the current live-task count and exit (no TUI)"},
+			{Name: "launched-height", Arg: "<n>", Summary: "full-frame height the popup was launched at; on divergence, quit with the resize action (0/absent: never)"},
+			{Name: "select", Arg: "<id>", Summary: "job id to start the cursor on, if still live (resize relaunch cursor preservation)"},
 		},
 		CrossCutting: []FlagSpec{},
 	},
