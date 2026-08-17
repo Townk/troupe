@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-08-17
+
+### Added
+
+- `troupe input`: the `ai-playbook input` compat surface (`--type
+  confirm|line|text|choose|form`, `--prompt`, the US/RS form spec, the
+  same exit codes) — the chezmoi `input::` shims swap binaries without a
+  contract change (troupe consolidation Phase C). The ask-shape verbs
+  remain the primary surface; `dialog.MainWithArgs` is the new
+  explicit-argv form of `dialog.Main` (which keeps its historical
+  read-os.Args contract for ai-playbook's dispatch table).
+
 ## [0.2.0] - 2026-08-17
 
 ### Added

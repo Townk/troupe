@@ -92,6 +92,13 @@ func Run(args []string) int {
 		return runFrameCmd(args[2:])
 	case "timeline":
 		return runTimelineCmd(args[2:])
+	case "input":
+		// The `ai-playbook input` compat surface (troupe consolidation
+		// Phase C): the exact CLI the chezmoi input:: shims already speak
+		// (--type X --prompt …, the US/RS form spec, yes/no exit codes).
+		// Kept so the shims swap binaries without a contract change; the
+		// ask-shape verbs above remain the primary surface.
+		return dialog.MainWithArgs(args[2:])
 	default:
 		fmt.Fprintf(os.Stderr, "troupe: unknown subcommand %q\n", args[1])
 		usage(os.Stderr)

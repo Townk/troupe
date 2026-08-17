@@ -18,7 +18,13 @@ func measureHeight(view string) int {
 // Main is the entrypoint for the `input` subcommand. It parses os.Args[2:]
 // (os.Args[1] is the "input" subcommand selector) and returns a process exit
 // code; the caller is responsible for os.Exit.
-func Main() int {
+func Main() int { return MainWithArgs(os.Args[2:]) }
+
+// MainWithArgs is Main with an explicit argv (everything after the `input`
+// selector) — the form a host CLI that already sliced its own os.Args (or a
+// test) calls; Main keeps the historical read-os.Args-itself contract for
+// ai-playbook's dispatch table.
+func MainWithArgs(args []string) int {
 	// Narrow (1-cell) accounting for ambiguous-width + nerd-font glyphs so
 	// lipgloss widths match the terminal. Must run before any lipgloss call.
 	os.Setenv("RUNEWIDTH_EASTASIAN", "0")
@@ -56,7 +62,7 @@ func Main() int {
 	fs.BoolVar(&thinking, "thinking", false, "text only: on submit, transition IN PLACE to a wave-animated thinking state — write --out, stay open animating, and exit when <out>.done appears (or a backstop fires). The launcher owns classify→route→.done.")
 	fs.IntVar(&width, "width", 50, "pane width for measurement/sizing")
 	theme := registerThemeFlags(fs)
-	_ = fs.Parse(os.Args[2:]) // flag.ExitOnError: Parse never returns a non-nil error
+	_ = fs.Parse(args) // flag.ExitOnError: Parse never returns a non-nil error
 
 	if waveDemo {
 		runWaveDemo(*theme)

@@ -147,6 +147,13 @@ var Commands = []Command{
 		CrossCutting: []FlagSpec{},
 	},
 	{
+		Name:         "input",
+		Summary:      "the `ai-playbook input` compat surface (--type confirm|line|text|choose|form; US/RS form spec) — shell input:: shims speak this; new callers use the verbs above",
+		Args:         "--type <widget> [input flags]",
+		Flags:        []FlagSpec{},
+		CrossCutting: []FlagSpec{},
+	},
+	{
 		Name:    "timeline",
 		Summary: "the scrub-session timeline pane (ported from tm-timeline)",
 		Args:    "<session-dir>",

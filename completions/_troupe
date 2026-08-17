@@ -10,6 +10,7 @@ _troupe_commands() {
     'form:multi-field form from a JSON spec; key=value lines (or --json)'
     'jobs:the task dashboard; a selected action prints one line (empty on dismiss)'
     'frame:titled box + footer chrome composited around a child TUI in a sub-pty (the pickers'\'' float frame; ported from pty-frame)'
+    'input:the `ai-playbook input` compat surface (--type confirm|line|text|choose|form; US/RS form spec) — shell input\:\: shims speak this; new callers use the verbs above'
     'timeline:the scrub-session timeline pane (ported from tm-timeline)'
   )
   _describe -t commands 'command' commands
@@ -226,6 +227,27 @@ _troupe_cmd_frame() {
     '--theme-gauge[jobs bar fill/caps/under-edge color (hex) (env TROUPE_THEME_GAUGE, falls back to ASK_THEME_GAUGE)]:hex:'
 }
 
+_troupe_cmd_input() {
+  _arguments \
+    '1::prompt:' \
+    '--theme-accent[title accent color (hex) (env TROUPE_THEME_ACCENT, falls back to ASK_THEME_ACCENT)]:hex:' \
+    '--theme-border[default border/focus color (hex) (env TROUPE_THEME_BORDER, falls back to ASK_THEME_BORDER)]:hex:' \
+    '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
+    '--theme-warning[warning variant color (hex) (env TROUPE_THEME_WARNING, falls back to ASK_THEME_WARNING)]:hex:' \
+    '--theme-base[dark fg for warning focused button (hex) (env TROUPE_THEME_BASE, falls back to ASK_THEME_BASE)]:hex:' \
+    '--theme-text[body text color (hex) (env TROUPE_THEME_TEXT, falls back to ASK_THEME_TEXT)]:hex:' \
+    '--theme-muted[hint words / comment color (hex) (env TROUPE_THEME_MUTED, falls back to ASK_THEME_MUTED)]:hex:' \
+    '--theme-rule[title rule / scroll track color (hex) (env TROUPE_THEME_RULE, falls back to ASK_THEME_RULE)]:hex:' \
+    '--theme-key[hint key-binding color (hex) (env TROUPE_THEME_KEY, falls back to ASK_THEME_KEY)]:hex:' \
+    '--theme-field-border[inner input box border (hex) (env TROUPE_THEME_FIELD_BORDER, falls back to ASK_THEME_FIELD_BORDER)]:hex:' \
+    '--theme-button-bg[unselected button bg (hex) (env TROUPE_THEME_BUTTON_BG, falls back to ASK_THEME_BUTTON_BG)]:hex:' \
+    '--theme-button-fg[unselected button fg (hex) (env TROUPE_THEME_BUTTON_FG, falls back to ASK_THEME_BUTTON_FG)]:hex:' \
+    '--theme-button-sel-bg[selected button bg (hex) (env TROUPE_THEME_BUTTON_SEL_BG, falls back to ASK_THEME_BUTTON_SEL_BG)]:hex:' \
+    '--theme-button-sel-fg[selected button fg (hex) (env TROUPE_THEME_BUTTON_SEL_FG, falls back to ASK_THEME_BUTTON_SEL_FG)]:hex:' \
+    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:' \
+    '--theme-gauge[jobs bar fill/caps/under-edge color (hex) (env TROUPE_THEME_GAUGE, falls back to ASK_THEME_GAUGE)]:hex:'
+}
+
 _troupe_cmd_timeline() {
   _arguments \
     '1::prompt:' \
@@ -287,6 +309,9 @@ _troupe() {
           ;;
         frame)
           _troupe_cmd_frame
+          ;;
+        input)
+          _troupe_cmd_input
           ;;
         timeline)
           _troupe_cmd_timeline

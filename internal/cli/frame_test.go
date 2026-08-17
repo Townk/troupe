@@ -101,3 +101,18 @@ func TestTimelineMissingSessionExit2(t *testing.T) {
 		t.Errorf("stderr = %q", errOut)
 	}
 }
+
+// --- input: the ai-playbook-input compat surface --------------------------
+
+// TestInputCompatMeasure drives `troupe input` through a real measure call —
+// the exact shape the chezmoi input:: shims send — proving dialog.Main is
+// wired and speaks the --type/--prompt CLI (measure needs no tty).
+func TestInputCompatMeasure(t *testing.T) {
+	code, out, _ := runTroupe("input", "--type", "confirm", "--prompt", "Sure?", "--measure", "--width", "50")
+	if code != exitOK {
+		t.Fatalf("input --measure exit = %d, want 0", code)
+	}
+	if strings.TrimSpace(out) == "" {
+		t.Fatal("input --measure printed nothing — dialog.Main not reached")
+	}
+}
