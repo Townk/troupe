@@ -81,6 +81,11 @@ type Options struct {
 	// content width (no −2 for borders).
 	Frameless bool
 
+	// FillHeight, when >0, pads the render with background rows above the
+	// footer so the total height is exactly this many rows — the fixed-height
+	// pane host pins the hints to the dialog bottom (live resize suspended).
+	FillHeight int
+
 	// ResizeCmd is the TROUPE_RESIZE_CMD hook template (spec §6 Follow): an
 	// opaque shell command with %h/%w placeholders, substituted with the
 	// new full-frame height and Width and run via `sh -c` on a debounce-
@@ -347,7 +352,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) render() string {
-	return Render(m.jobsList, m.cursor, m.opts.Width, m.opts.Theme, m.opts.Resolver, m.barWidthRatchet, m.opts.Frameless)
+	return Render(m.jobsList, m.cursor, m.opts.Width, m.opts.Theme, m.opts.Resolver, m.barWidthRatchet, m.opts.Frameless, m.opts.FillHeight)
 }
 
 func (m model) View() tea.View {

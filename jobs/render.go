@@ -47,13 +47,17 @@ const emptyMessage = "No task running"
 // bar, and the entries-at-once budget that keeps the total render at or
 // under the 17-row ceiling even when both overflow indicators are showing.
 // jobsInset=0 (jobs' own chrome cost, not dialog/frame.go's — the frame's
-// inset knob just isn't spent here) so the worst case is exactly 17: 2
-// borders + 1 top pad (jobsPadding) + title + rule + the up-indicator +
-// maxVisible*3 entry rows + the down-indicator + the footer = 2+1+1+1+1+9+1+1
-// = 17 — see TestRowBudget. Non-overflow renders (no down-indicator) gain
-// one extra blank row ahead of the footer (Render), which still lands well
-// under the ceiling since it's one row shy of the down-indicator this case
-// doesn't have.
+// inset knob just isn't spent here) so the framed worst case is exactly 17:
+// 2 borders + 1 top pad (jobsPadding) + title + rule + the always-reserved
+// top indicator slot + maxVisible*3 entry rows + the bottom indicator slot
+// + the footer = 2+1+1+1+1+9+1+1 = 17 — see TestRowBudget. Both indicator
+// SLOTS are unconditional rows (blank when nothing is hidden on that side):
+// the top one so entries never shift down when the up chevron appears, the
+// bottom one because it doubles as the blank breather before the footer.
+// Frameless drops the 2 border rows: worst case 15, exactly snug in the
+// pane host's fixed 15-row float, with fillHeight padding shorter renders
+// so the footer pins to the pane's last line (job.zsh: h=15,
+// --fill-height 15).
 //
 // There is no left margin of its own here (the retired marginW): the
 // gutter's own "2 spaces" is dialog/frame.go's frameHPad, the same 2 spaces
@@ -147,10 +151,15 @@ func gaugeStyle(t dialog.Theme) lipgloss.Style {
 		Background(lipgloss.Color(theme.Mantle))
 }
 
-// renderBar draws one bar: fill over baseline, with the left cap shown only
-// at 0%/indeterminate (no known fill) and the right cap shown for any
-// partial fill (0% keeps the left cap and drops the right; 100% drops both
-// and is solid fill; spec §6).
+// renderBar draws one bar. The approved contract (the user's live sign-off
+// after the third failed "fix" — see the branch note in the empty branch):
+//
+//   - No visible fill (pct<=0, or a real pct whose rounded fill is 0 cells):
+//     a FULL frame — left cap, baseline, right cap. The frame is complete
+//     before progress starts eating it.
+//   - Partial fill (>=1 cell, pct<100): fill glyphs, baseline, right cap.
+//     The fill consumes the left cap first; the right cap survives to 100%.
+//   - pct>=100: solid fill, no caps.
 //
 // BOTH boundary branches below switch on pct itself, NOT on the rounded
 // filled cell count (the bug this comment guards against, on both ends):
@@ -176,9 +185,10 @@ func gaugeStyle(t dialog.Theme) lipgloss.Style {
 //     always one cell left for it (fill*(barW-1) + 0 baseline + one right
 //     cap, in the extreme) — the bar never LOOKS finished before it is.
 //
-// Any pct>0 (below 100) always takes the default branch and gets its right
-// cap, even at filled==0 (fill*0 + baseline + one right cap, landing the
-// cap in the bar's last column same as any other partial fill).
+// A pct>0 whose fill rounds to 0 cells deliberately shares the full-frame
+// branch (both caps): visually it has no fill yet, so it renders the same
+// complete frame as 0% — the right cap is present either way, which is what
+// the live bug was actually about.
 func renderBar(pct float64, barW int, t dialog.Theme) string {
 	if barW <= 0 {
 		return ""
@@ -189,16 +199,26 @@ func renderBar(pct float64, barW int, t dialog.Theme) string {
 		filled = int(math.Round(pct / 100 * float64(barW)))
 	}
 	switch {
-	case pct <= 0:
-		if barW == 1 {
-			return gauge.Render(string(barCapLeft))
-		}
-		return gauge.Render(string(barCapLeft) + strings.Repeat(string(barBaseGlyph), barW-1))
 	case pct >= 100:
 		return gauge.Render(strings.Repeat(string(barFillGlyph), barW))
+	case pct <= 0 || filled == 0:
+		// An empty (or not-yet-visibly-filled) bar is a FULL frame — left
+		// cap, baseline, right cap — per the approved mock. The left cap
+		// survives until real fill covers it; the right cap until 100%.
+		// (The previous shape dropped the right cap at 0% and the left cap
+		// on tiny fractions; the regenerated goldens then baked that bug in
+		// as truth — hence three "fixes" that never fixed it live.)
+		switch barW {
+		case 1:
+			return gauge.Render(string(barCapLeft))
+		case 2:
+			return gauge.Render(string(barCapLeft) + string(barCapRight))
+		}
+		return gauge.Render(string(barCapLeft) +
+			strings.Repeat(string(barBaseGlyph), barW-2) + string(barCapRight))
 	default:
 		if filled > barW-1 {
-			filled = barW - 1 // reserve one cell for the right cap — never let a sub-100% pct render as solid fill
+			filled = barW - 1 // reserve the right cap — sub-100% never renders solid
 		}
 		baseline := barW - filled - 1
 		return gauge.Render(strings.Repeat(string(barFillGlyph), filled) +
@@ -242,14 +262,16 @@ func truncateToWidth(s string, w int) string {
 // entryLines renders one job's 3-row entry: the msg row (message, falling
 // back to title, truncated to the available width), the cursor+icon+bar+
 // percent row, and the under-rule row.
-func entryLines(j Job, isHL bool, c cols, innerW int, t dialog.Theme, resolver IconResolver) [3]string {
+func entryLines(j Job, idx int, isHL bool, c cols, innerW int, t dialog.Theme, resolver IconResolver) [3]string {
 	indent := strings.Repeat(" ", c.prefixW)
 
-	// Row 1: message (fallback: title), truncated.
+	// Row 1: 1-based list index, then the message (fallback: title),
+	// truncated as one string so a tight width still keeps the index.
 	msg := j.Message
 	if msg == "" {
 		msg = j.Title
 	}
+	msg = fmt.Sprintf("%d. %s", idx, msg)
 	avail := innerW - c.prefixW
 	msgRow := indent + seg(t.Text, truncateToWidth(msg, avail))
 
@@ -504,15 +526,23 @@ func innerWidth(width int, frameless bool) int {
 // dropped, width becomes the exact total content width (no −2 for borders),
 // but the title block, rule, entries, footer, and edge-to-edge Mantle
 // background fill are unchanged (dialog.RenderFrameless).
-func Render(jobsList []Job, cursor, width int, t dialog.Theme, resolver IconResolver, barWidth int, frameless bool) string {
+func Render(jobsList []Job, cursor, width int, t dialog.Theme, resolver IconResolver, barWidth int, frameless bool, fillHeight int) string {
 	innerW := innerWidth(width, frameless)
 	renderChrome := dialog.RenderFrame
 	if frameless {
 		renderChrome = dialog.RenderFrameless
 	}
 
+	chromeRows := jobsPadding + 2 + 2*jobsInset + 1 // pad + title + rule + hint
+	if !frameless {
+		chromeRows += 2 // borders
+	}
 	if len(jobsList) == 0 {
-		body := centerText(emptyMessage, innerW, t)
+		bodyRows := []string{centerText(emptyMessage, innerW, t)}
+		for fillHeight > 0 && len(bodyRows)+chromeRows < fillHeight {
+			bodyRows = append(bodyRows, "")
+		}
+		body := strings.Join(bodyRows, "\n")
 		hint := footer(t, false, false, innerW)
 		return renderChrome(t, "default", Title, []string{body}, hint, width, jobsPadding, jobsInset)
 	}
@@ -523,25 +553,36 @@ func Render(jobsList []Job, cursor, width int, t dialog.Theme, resolver IconReso
 	}
 
 	var rows []string
+	// The top indicator ROW is ALWAYS reserved — glyph only when entries
+	// are hidden above, blank otherwise — so entries render one line down
+	// unconditionally and the up chevron appearing never shifts them.
+	// (Render height must also never depend on cursor position: a height
+	// that did made the pane-host resize hook flap 14↔15 per keystroke,
+	// and tmux's float resize leaks into the window's manual size.)
+	top := ""
 	if showUp {
-		rows = append(rows, centerText(string(overflowUp), innerW, t))
+		top = string(overflowUp)
 	}
+	rows = append(rows, centerText(top, innerW, t))
 	for i := start; i < end; i++ {
 		isHL := c.hasCursor && i == cursor
-		lines := entryLines(jobsList[i], isHL, c, innerW, t, resolver)
+		lines := entryLines(jobsList[i], i+1, isHL, c, innerW, t, resolver)
 		rows = append(rows, lines[0], lines[1], lines[2])
 	}
-	if showDown {
-		rows = append(rows, centerText(string(overflowDown), innerW, t))
-	} else {
-		// One blank row before the footer — but only when the down-overflow
-		// indicator isn't already the last thing shown (the user's mocks:
-		// mocks 1-2 have the blank, the overflow mock goes indicator→footer
-		// directly). Keeps the non-overflow cases comfortably under the
-		// 17-row ceiling while the overflow worst case stays exactly 17.
+	// Fill padding: the pane host runs a FIXED-height float (live resize
+	// suspended), so the hint row must pin to the DIALOG bottom, not the
+	// content bottom — pad blank background rows above the footer to reach
+	// fillHeight total rows. The LAST body row (right above the footer) is
+	// the bottom-overflow slot: the down chevron rides on that padding row
+	// when entries are hidden below, instead of spending a row of its own.
+	for fillHeight > 0 && len(rows)+chromeRows < fillHeight-1 {
 		rows = append(rows, "")
 	}
-
+	bottom := ""
+	if showDown {
+		bottom = string(overflowDown)
+	}
+	rows = append(rows, centerText(bottom, innerW, t))
 	body := strings.Join(rows, "\n")
 	hint := footer(t, c.hasCursor, true, innerW)
 	return renderChrome(t, "default", Title, []string{body}, hint, width, jobsPadding, jobsInset)

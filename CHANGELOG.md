@@ -75,6 +75,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is the new export), only the border rows/columns are dropped. `--width`
   under `--no-frame` is the exact total content width (no −2 for a border
   that no longer exists); `--measure` reports the frameless height.
+- `jobs`: `--fill-height <n>` (default 0: off) pads the render with blank
+  background rows above the footer so the total is exactly `n` rows — the
+  fixed-height pane host's footer-pinning knob (the production host spawns
+  its float at a fixed 15 rows with live resize suspended, and the hint row
+  belongs on the pane's LAST line, not the content bottom). Fill only ever
+  pads: a render naturally taller than `n` is left alone, and `n=0` is
+  byte-identical to before. Maps to `jobs.Options.FillHeight`.
 
 ### Changed
 
@@ -110,6 +117,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   REVERSED (drop `navigate` first, then `dismiss`; `cancel`/`logs` never
   drop), and one blank row now separates the last entry from the footer
   whenever the down-overflow indicator isn't already the last thing shown.
+- `jobs`: the fixed-pane layout revision (spec §6 "fixed-pane layout" rev,
+  all user-approved live). The top overflow indicator row is now ALWAYS
+  reserved (blank when nothing is hidden above) so entries render one line
+  down unconditionally — the up chevron appearing, or the task count
+  crossing into overflow, never shifts them; a bottom slot row is likewise
+  always present, carrying the centered down chevron directly under the
+  last entry's under-rule when entries are hidden below and doubling as
+  the blank pre-footer breather otherwise (the chevron no longer spends a
+  row of its own). Each entry's text row now leads with the job's 1-based
+  FULL-list index ("1. ", stable while scrolling; part of the truncated
+  string, so a tight width cuts the message, not the number). Render
+  height is now a function of the job count alone — never the cursor —
+  pinned by `TestRenderLayoutStability`; worst case is 17 framed / 15
+  frameless rows.
 - `jobs`: the dashboard title is now "Task runner" (was "Job runner") and
   its empty state reads "No task running" — user-visible copy only, the
   `jobs` subcommand, its flags, and the state-dir contract keep their
@@ -205,3 +226,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   frame actually painted is capped — so no follow-mode frame can exceed
   the pane's last-known size even in the one tick between a content change
   landing and the resize hook catching up.
+- `jobs`: `renderBar`'s no-fill contract, settled for good after the cap
+  bug's third live recurrence: a bar with NO visible fill (indeterminate,
+  0%, or a real pct whose rounded fill is 0 cells) now renders the FULL
+  frame — left cap, baseline, right cap (`🭽▔…▔🭾`) — instead of the
+  left-cap-only shape the two earlier boundary fixes still produced; a
+  partial fill keeps only the right cap (the fill consumes the left one),
+  100% stays solid with neither, and the degenerate `barW<=2` widths
+  collapse the frame caps-first (left cap winning the last cell). The
+  goldens and contract tables were rewritten against the user-approved
+  mock — the previous "fixes" kept failing live precisely because the
+  goldens had been regenerated from the buggy output, certifying the bug
+  as truth (a warning to that effect now sits on the golden block).

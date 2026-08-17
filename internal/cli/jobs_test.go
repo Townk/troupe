@@ -96,6 +96,29 @@ func TestJobsNoFrameDefaultsToFramed(t *testing.T) {
 	}
 }
 
+// TestJobsFillHeightFlagMapping: --fill-height reaches
+// jobs.Options.FillHeight (the pane host's footer-pinning knob), and its
+// absence defaults to 0 (no padding).
+func TestJobsFillHeightFlagMapping(t *testing.T) {
+	got := stubJobsWidget(t, jobs.Outcome{}, nil)
+	if code, _, _ := runTroupe("jobs", "--fill-height", "15"); code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if got.FillHeight != 15 {
+		t.Errorf("FillHeight = %d, want 15", got.FillHeight)
+	}
+}
+
+func TestJobsFillHeightDefaultsToZero(t *testing.T) {
+	got := stubJobsWidget(t, jobs.Outcome{}, nil)
+	if code, _, _ := runTroupe("jobs"); code != exitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if got.FillHeight != 0 {
+		t.Errorf("default FillHeight = %d, want 0", got.FillHeight)
+	}
+}
+
 func TestJobsResizeFlagsDefaultToNever(t *testing.T) {
 	got := stubJobsWidget(t, jobs.Outcome{}, nil)
 	if code, _, _ := runTroupe("jobs"); code != exitOK {
@@ -371,7 +394,7 @@ func TestJobsThemeGaugeEnvReachesRenderer(t *testing.T) {
 	}
 
 	jobsList := []jobs.Job{{ID: "a", Title: "Sync repo", Percent: 57.2, Icon: "glyph:tick"}}
-	rendered := jobs.Render(jobsList, 0, dialog.FloatWidthDefault, got.Theme, jobs.NewStaticResolver(nil), 0, false)
+	rendered := jobs.Render(jobsList, 0, dialog.FloatWidthDefault, got.Theme, jobs.NewStaticResolver(nil), 0, false, 0)
 	// The RGB triplet, not the full "\x1b[38;2;R;G;Bm" sequence: gaugeStyle
 	// also carries a Background (Mantle bleed-guard), so fg+bg combine into
 	// one SGR whose fg segment continues into "48;2;..." rather than ending

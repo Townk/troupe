@@ -516,9 +516,11 @@ func TestModelBarWidthRatchetCrossingInto100DoesNotShrink(t *testing.T) {
 // percent text grows ("⋯"->"0%"->"0.4%"), so the ratchet narrows the bar
 // each poll and never grows back — the exact geometry the missing-cap bug
 // needed, since narrowing the bar is what makes a small nonzero pct round
-// to 0 filled cells. Per spec §6: indeterminate/0% render the left cap and
-// no right cap; 100% is solid fill with neither cap; every other state
-// (including the round-to-0-fill ones) must render a right cap.
+// to 0 filled cells. The approved contract: any no-fill state
+// (indeterminate, 0%, or a pct whose rounded fill is 0 cells) renders the
+// FULL frame — both caps; visible partial fill keeps only the right cap;
+// 100% is solid fill with neither. The right cap is present at every step
+// below 100% — it never disappears mid-task (the live bug).
 func TestModelFreshTaskKeepsRightCapAcrossEarlyStates(t *testing.T) {
 	root := t.TempDir()
 	writeJobDir(t, root, "fresh", `{"title":"fresh"}`, "", false) // no sidecar yet: indeterminate
@@ -531,10 +533,10 @@ func TestModelFreshTaskKeepsRightCapAcrossEarlyStates(t *testing.T) {
 		wantLeftCap  bool
 		wantRightCap bool
 	}{
-		{"indeterminate (no sidecar)", "", true, false},
-		{"0%", "1 0 starting", true, false},
-		{"0.4% (just started)", "2 0.4 working", false, true},
-		{"1% (still narrow enough to round to 0 fill)", "3 1 working", false, true},
+		{"indeterminate (no sidecar)", "", true, true},
+		{"0%", "1 0 starting", true, true},
+		{"0.4% (just started)", "2 0.4 working", true, true},
+		{"1% (still narrow enough to round to 0 fill)", "3 1 working", true, true},
 		{"50% (ordinary mid-run fill)", "4 50 working", false, true},
 		{"100% (solid fill, no caps)", "5 100 done", false, false},
 	}

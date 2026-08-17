@@ -111,32 +111,49 @@ CGO-free sqlite (modernc.org/sqlite), cached per run; unresolvable or
 absent → a generic gear glyph. `swatch:`/SVG specs render the gear (GUI-only
 forms).
 
-**Layout (≤17 rows total, shrink-to-fit):** frame chrome (▓▓▓ `Task runner`
-title + rule) then per job a 3-row entry —
+**Layout (17 framed / 15 frameless rows worst case; fixed row slots):**
+frame chrome (▓▓▓ `Task runner` title + rule), then the ALWAYS-reserved top
+overflow slot (a full row: centered `􏁷` when entries are hidden above,
+blank otherwise — entries never shift when the chevron appears), then per
+job a 3-row entry —
 
 ```
-      Tick 2 of 5                     ← msg (fallback: title), truncated
+      1. Tick 2 of 5                  ← "N. " full-list index + msg
   ➜  󰀡  ████████▔▔▔▔▔▔▔▔▔▔🭾  57.2%   ← cursor · icon · bar · percent
       ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔          ← under-rule
 ```
 
-— bar `█` fill over `▔` baseline with `🭽`/`🭾` caps as mocked (0% keeps the
-left cap); percent is integer-valued with no decimal (`57%`) or fractional
-with one (`57.2%`), and the bar's right cap always sits exactly 2 columns
-from the percent text — the bar flexes width to absorb any gap a shorter
-percent string would otherwise leave, rather than padding the text. The
-gutter is dynamic: a single job reserves no cursor column at all
-(border-inset, 2 spaces, icon); ≥2 jobs show 2 spaces, `➜`/blank, 2 spaces,
-icon — the msg row and under-rule indent follow the bar's start column
-either way. Cursor `➜` and the navigate hint appear only with ≥2 jobs.
-Overflow: centered `􏁷`/`􏁸` rows when jobs exceed the window; centered scroll
-window (choose's `windowBounds` logic). One blank row separates the last
-entry (or its bottom overflow indicator) from the footer, except when the
-down-indicator is already the last thing shown. Footer via KeyHint,
-special-meaning hints first: `󰘴 C cancel · 󰌑 logs · 󱊷 dismiss` (+
-`↑↓/jk navigate` when ≥2), narrowing right to left — `navigate` first, then
-`dismiss` — whenever the line would overflow the requested width; `cancel`
-and `logs` never drop. No elapsed time; no log tail.
+— msg falls back to the title, truncated with the `N. ` index (the job's
+1-based position in the FULL list, stable while scrolling) kept as part of
+the string. Bar: `█` fill over `▔` baseline with `🭽`/`🭾` caps; a bar with
+NO visible fill (indeterminate, 0%, or a pct whose rounded fill is 0 cells)
+renders the FULL frame — both caps — while any partial fill keeps only the
+right cap (the fill consumes the left one) and 100% is solid fill with
+neither; below 100% one cell is always reserved for the right cap, so a
+nearly-done bar never looks finished. Percent is integer-valued with no
+decimal (`57%`, and `100%` never carries one) or fractional with one
+(`57.2%`); all bars in a frame share ONE width (sized by the widest percent
+text rendered, shrink-only ratcheted across polls) so every right cap lands
+in the same column, and each percent text right-anchors its right edge 2
+columns from the dialog border, the lead-in gap flexing instead. The gutter
+is dynamic: a single job reserves no cursor column at all (border-inset, 2
+spaces, icon); ≥2 jobs show 2 spaces, `➜`/blank, 2 spaces, icon — the msg
+row and under-rule indent follow the bar's start column either way. Cursor
+`➜` and the navigate hint appear only with ≥2 jobs. After the entries, the
+ALWAYS-present bottom slot row: the centered `􏁸` down chevron when entries
+are hidden below (sitting directly under the last entry's under-rule),
+blank otherwise (doubling as the pre-footer breather); centered scroll
+window (choose's `windowBounds` logic). Both slots being unconditional
+makes the render height a function of the job count alone — never the
+cursor (the pane host depends on this; see the fill/resize note below).
+`--fill-height <n>` (0/absent: off) pads blank background rows above the
+footer so the total render is exactly `n` rows — the fixed-height pane
+host's footer-pinning knob (hints on the pane's LAST line, not the content
+bottom). Footer via KeyHint, special-meaning hints first: `󰘴 C cancel · 󰌑
+logs · 󱊷 dismiss` (+ `↑↓/jk navigate` when ≥2), narrowing right to left —
+`navigate` first, then `dismiss` — whenever the line would overflow the
+requested width; `cancel` and `logs` never drop. No elapsed time; no log
+tail.
 
 **Interaction (renderer emits, caller orchestrates):**
 
@@ -197,7 +214,13 @@ re-launch — including the resize relaunch above.
   change — the mux-agnostic hook that lets a tmux floating pane (`tmux
   new-pane` floats, 3.7b+) re-snug live via `resize-pane`, zero relaunch,
   cursor untouched. Hook failures are ignored; without the hook, follow
-  mode simply renders within whatever size it has.
+  mode simply renders within whatever size it has. NOTE (as-built): the
+  production tmux host currently does NOT export the hook — live float
+  resizing is suspended after `resize-pane` storms on a floating pane were
+  observed corrupting the parent window's manual size (window pinned
+  smaller/larger than the client; needs a controlled repro, upstream
+  tmux#5135 report candidate). The pane spawns at a fixed 15 rows and the
+  widget fills it via `--fill-height 15` instead.
 
 *Rev (this change): the dashboard's auto-close (completed beat + `empty`
 wire action) is retired in favor of the persistent empty state above; the
@@ -213,6 +236,16 @@ drops first, then dismiss; cancel/logs never drop) and a compact
 `↑↓/jk navigate` hint; and a blank row now separates the last entry from the
 footer except when the down-overflow indicator is already the last row
 shown.*
+
+*Rev (fixed-pane layout, 2026-08-16 live session): the bar's no-fill state
+is now the FULL frame (both caps — the missing-right-cap fix's approved
+contract); the old "exactly 2 columns from the percent text" cap-gap rule
+is superseded by the shared bar width + percent right-anchor pair above;
+entries carry a `N. ` full-list index; the top and bottom overflow slots
+are unconditional rows (no more entry shift / height flap); the new
+`--fill-height` flag pins the footer to a fixed-height host pane; and the
+worst case is 17 framed / 15 frameless rows ("≤17 shrink-to-fit" holds only
+with fill-height off).*
 
 *Rev (resize wire): tmux popups can't resize themselves after launch, so
 the dashboard now asks its host to. New `--launched-height <n>` (0/absent:

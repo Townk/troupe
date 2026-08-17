@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"testing"
@@ -33,16 +34,48 @@ func TestRenderBar(t *testing.T) {
 		barW int
 		want string
 	}{
+		// --- no visible fill: the FULL frame (left cap, baseline, right
+		// cap) — the user's approved contract after the live missing-cap
+		// bug ("bars must show BOTH caps at 0%/low percents").
 		{
-			name: "0% keeps the left cap, no right cap",
+			name: "0% is the full frame: both caps around the baseline",
 			pct:  0.0, barW: 10,
-			want: string(barCapLeft) + strings.Repeat(string(barBaseGlyph), 9),
+			want: string(barCapLeft) + strings.Repeat(string(barBaseGlyph), 8) + string(barCapRight),
 		},
 		{
 			name: "indeterminate renders like 0%",
 			pct:  -1, barW: 10,
-			want: string(barCapLeft) + strings.Repeat(string(barBaseGlyph), 9),
+			want: string(barCapLeft) + strings.Repeat(string(barBaseGlyph), 8) + string(barCapRight),
 		},
+		{
+			name: "just-started fractional pct that rounds to 0 fill is still the full frame",
+			pct:  0.4, barW: 35, // round(0.004*35)=0 filled cells
+			want: string(barCapLeft) + strings.Repeat(string(barBaseGlyph), 33) + string(barCapRight),
+		},
+		{
+			name: "small integer pct that rounds to 0 fill under a ratcheted bar: full frame too",
+			pct:  1.0, barW: 35, // round(0.35)=0 filled cells
+			want: string(barCapLeft) + strings.Repeat(string(barBaseGlyph), 33) + string(barCapRight),
+		},
+		// Degenerate widths: too narrow for the full frame, caps win over
+		// baseline, and the LEFT cap wins the last cell (the frame reads
+		// left-to-right as "not started").
+		{
+			name: "barW=2 with no fill is both caps, no baseline",
+			pct:  0.0, barW: 2,
+			want: string(barCapLeft) + string(barCapRight),
+		},
+		{
+			name: "barW=1 with no fill is just the left cap",
+			pct:  0.0, barW: 1,
+			want: string(barCapLeft),
+		},
+		{
+			name: "barW=1 with a 0-fill partial pct also renders the left cap (same no-fill frame)",
+			pct:  0.4, barW: 1,
+			want: string(barCapLeft),
+		},
+		// --- partial fill: fill eats the left cap, right cap survives ---
 		{
 			name: "partial fill: fill + baseline + right cap",
 			pct:  57.2, barW: 28, // round(0.572*28)=16 fill, 11 baseline, 1 cap
@@ -53,61 +86,32 @@ func TestRenderBar(t *testing.T) {
 			pct:  10.0, barW: 28, // round(0.10*28)=3 fill, 24 baseline, 1 cap
 			want: strings.Repeat(string(barFillGlyph), 3) + strings.Repeat(string(barBaseGlyph), 24) + string(barCapRight),
 		},
+		// --- nearly done: rounding UP to filled==barW must not read as done
+		// (the symmetric regression) — one cell is always reserved for the
+		// right cap below 100%.
+		{
+			name: "nearly-done: 99.9% rounds up to fill the whole bar, right cap still shows",
+			pct:  99.9, barW: 10, // round(9.99)=10=barW -> reserve one cell: 9 fill, 1 cap
+			want: strings.Repeat(string(barFillGlyph), 9) + string(barCapRight),
+		},
+		{
+			name: "nearly-done: barW=1 with pct<100 that rounds to a filled cell is just the right cap",
+			pct:  99.9, barW: 1, // round(0.999)=1=barW -> would misfire into solid fill
+			want: string(barCapRight),
+		},
+		{
+			name: "barW=1 at exactly 50% still isn't done (round-half-up would also misfire)",
+			pct:  50.0, barW: 1, // round(0.5)=1=barW under Go's round-half-away-from-zero
+			want: string(barCapRight),
+		},
+		// --- done: solid fill, no caps ---
 		{
 			name: "100% is solid fill, no caps",
 			pct:  100.0, barW: 10,
 			want: strings.Repeat(string(barFillGlyph), 10),
 		},
 		{
-			name: "barW=1 at 0% is just the left cap",
-			pct:  0.0, barW: 1,
-			want: string(barCapLeft),
-		},
-		// --- regression: a just-started task's right cap (round(pct/100*barW)
-		// rounding DOWN to 0 filled cells on a narrow-enough shared/ratcheted
-		// bar must not be mistaken for pct==0 — any pct>0 still gets its right
-		// cap, at the bar's last column, even with zero fill glyphs.
-		{
-			name: "just-started: tiny fractional pct rounds to 0 fill, right cap still shows",
-			pct:  0.4, barW: 35, // round(0.004*... ) -> round(0.14)=0 fill, 34 baseline, 1 cap
-			want: strings.Repeat(string(barBaseGlyph), 34) + string(barCapRight),
-		},
-		{
-			name: "just-started: small integer pct also rounds to 0 fill under a ratcheted bar",
-			pct:  1.0, barW: 35, // round(0.35)=0 fill, 34 baseline, 1 cap
-			want: strings.Repeat(string(barBaseGlyph), 34) + string(barCapRight),
-		},
-		{
-			name: "just-started: barW=1 with 0-fill partial pct is just the right cap (not the left cap)",
-			pct:  0.4, barW: 1,
-			want: string(barCapRight),
-		},
-		// --- regression (defect 1, symmetric to the above): a nearly-but-
-		// not-actually-done task's right cap (round(pct/100*barW) rounding
-		// UP to filled==barW on a narrow-enough shared/ratcheted bar) must
-		// not be mistaken for pct>=100 — the old `filled >= barW` branch
-		// folded this into the solid-fill/no-caps case, making a task at
-		// e.g. 99.9% visually indistinguishable from done the moment its
-		// bar got clamped small enough. Any pct<100 still gets its right
-		// cap, reserving one cell for it even when that means the filled
-		// count itself must shrink by one from what raw rounding would say.
-		{
-			name: "nearly-done: barW=1 with any pct<100 is just the right cap (never solid, never done-looking)",
-			pct:  99.9, barW: 1, // round(0.999)=1=barW -> would misfire into solid fill
-			want: string(barCapRight),
-		},
-		{
-			name: "nearly-done: barW=1 at exactly 50% still isn't done (round-half-up would also misfire)",
-			pct:  50.0, barW: 1, // round(0.5)=1=barW under Go's round-half-away-from-zero
-			want: string(barCapRight),
-		},
-		{
-			name: "nearly-done: 99.9% rounds up to fill the whole bar under a ratcheted bar, right cap still shows",
-			pct:  99.9, barW: 10, // round(9.99)=10=barW -> reserve one cell: 9 fill, 0 baseline, 1 cap
-			want: strings.Repeat(string(barFillGlyph), 9) + string(barCapRight),
-		},
-		{
-			name: "true 100% at barW=1 is still solid fill, no caps at all (the boundary this fix must not blur)",
+			name: "true 100% at barW=1 is still solid fill (the boundary the near-done fix must not blur)",
 			pct:  100.0, barW: 1,
 			want: string(barFillGlyph),
 		},
@@ -122,18 +126,14 @@ func TestRenderBar(t *testing.T) {
 	}
 }
 
-// TestRenderBarRightCapPresentAcrossEveryState pins the SPEC'd cap-presence
-// rule (spec §6, entryLines' Row 2 comment) once, per entry state, at the
-// realistic single-job default-width geometry (innerW=44, prefix=3) the
-// live bug (right cap missing at task start) was observed under: bars share
-// ONE width sized by the widest percent text currently rendered (the user's
-// bar-width contract), so a task's early percents render against a
-// genuinely narrower barW than its own percent text alone would produce —
-// exactly where filled rounds down to 0 for a real, nonzero pct. Only
-// indeterminate/0% may render WITHOUT a right cap (the 0%-left-cap rule);
-// 100% renders with NEITHER cap (solid fill); every other state — including
-// tiny fractional/integer percents that round to 0 filled cells — must
-// render WITH a right cap.
+// TestRenderBarRightCapPresentAcrossEveryState pins the cap-presence rule
+// once, per entry state, at a bar width (35) where a task's early percents
+// round down to 0 filled cells — exactly where the live missing-cap bug hid.
+// The approved contract: NO visible fill (indeterminate, 0%, or a real pct
+// whose rounded fill is 0 cells) renders the FULL frame — BOTH caps; any
+// visible partial fill keeps only the right cap (the fill ate the left one);
+// 100% renders with neither (solid fill). The right cap is therefore present
+// for every pct below 100 at this width — it never disappears mid-task.
 func TestRenderBarRightCapPresentAcrossEveryState(t *testing.T) {
 	th := dialog.DefaultTheme()
 	tests := []struct {
@@ -143,10 +143,10 @@ func TestRenderBarRightCapPresentAcrossEveryState(t *testing.T) {
 		wantLeftCap  bool
 		wantRightCap bool
 	}{
-		{"indeterminate", -1, 35, true, false},
-		{"0%", 0.0, 35, true, false},
-		{"0.4% (just started, rounds to 0 fill)", 0.4, 35, false, true},
-		{"1% (still rounds to 0 fill under the ratchet)", 1.0, 35, false, true},
+		{"indeterminate", -1, 35, true, true},
+		{"0%", 0.0, 35, true, true},
+		{"0.4% (just started, rounds to 0 fill: still the full frame)", 0.4, 35, true, true},
+		{"1% (still rounds to 0 fill under the ratchet)", 1.0, 35, true, true},
 		{"57.2% (ordinary fractional fill)", 57.2, 35, false, true},
 		{"95% (ordinary integer fill, still short of solid)", 95.0, 35, false, true},
 		{"100% (solid fill, no caps)", 100.0, 35, false, false},
@@ -204,12 +204,12 @@ func TestEntryLinesSingleNoCursor(t *testing.T) {
 	c := computeCols(innerW, false, 2) // hasCursor=false, fieldW=2 ("0%"): prefix=3, barW=37
 
 	job := Job{Title: "Sync repo", Message: "", Percent: 0.0, Icon: "glyph:tick"}
-	lines := entryLines(job, false, c, innerW, th, testResolver())
+	lines := entryLines(job, 1, false, c, innerW, th, testResolver())
 	got := [3]string{strip(lines[0]), strip(lines[1]), strip(lines[2])}
 
-	wantMsg := strings.Repeat(" ", 3) + "Sync repo"
+	wantMsg := strings.Repeat(" ", 3) + "1. Sync repo"
 	wantBar := string(testIcon) + strings.Repeat(" ", 2) +
-		string(barCapLeft) + strings.Repeat(string(barBaseGlyph), c.barW-1) +
+		string(barCapLeft) + strings.Repeat(string(barBaseGlyph), c.barW-2) + string(barCapRight) +
 		strings.Repeat(" ", 2) + "0%"
 	wantRule := strings.Repeat(" ", 3) + strings.Repeat(string(barBaseGlyph), c.barW)
 
@@ -235,17 +235,17 @@ func TestEntryLinesMultiCursor(t *testing.T) {
 	job0 := Job{Title: "Sync repo", Message: "Tick 2 of 5", Percent: 57.2, Icon: "glyph:tick"}
 	job1 := Job{Title: "Warm cache", Message: "Fetching", Percent: 10.0, Icon: "glyph:tick"}
 
-	got0 := entryLines(job0, true, c, innerW, th, testResolver())
-	got1 := entryLines(job1, false, c, innerW, th, testResolver())
+	got0 := entryLines(job0, 1, true, c, innerW, th, testResolver())
+	got1 := entryLines(job1, 2, false, c, innerW, th, testResolver())
 
-	wantMsg0 := strings.Repeat(" ", 6) + "Tick 2 of 5"
+	wantMsg0 := strings.Repeat(" ", 6) + "1. Tick 2 of 5"
 	wantBar0 := string(cursorGlyph) + strings.Repeat(" ", 2) +
 		string(testIcon) + strings.Repeat(" ", 2) +
 		strings.Repeat(string(barFillGlyph), 18) + strings.Repeat(string(barBaseGlyph), c.barW-18-1) + string(barCapRight) +
 		strings.Repeat(" ", 2) + "57.2%"
 	wantRule0 := strings.Repeat(" ", 6) + strings.Repeat(string(barBaseGlyph), c.barW)
 
-	wantMsg1 := strings.Repeat(" ", 6) + "Fetching"
+	wantMsg1 := strings.Repeat(" ", 6) + "2. Fetching"
 	wantBar1 := " " + strings.Repeat(" ", 2) +
 		string(testIcon) + strings.Repeat(" ", 2) +
 		strings.Repeat(string(barFillGlyph), 3) + strings.Repeat(string(barBaseGlyph), c.barW-3-1) + string(barCapRight) +
@@ -288,8 +288,8 @@ func TestEntryLinesOverflowWindow(t *testing.T) {
 	jobB := Job{Title: "Job B", Message: "msg b", Percent: 20.0, Icon: "glyph:tick"}
 	jobC := Job{Title: "Job C", Message: "msg c", Percent: 30.0, Icon: "glyph:tick"}
 
-	gotB := entryLines(jobB, false, c, innerW, th, testResolver())
-	gotC := entryLines(jobC, true, c, innerW, th, testResolver())
+	gotB := entryLines(jobB, 2, false, c, innerW, th, testResolver())
+	gotC := entryLines(jobC, 3, true, c, innerW, th, testResolver())
 
 	wantBarB := " " + strings.Repeat(" ", 2) +
 		string(testIcon) + strings.Repeat(" ", 2) +
@@ -447,11 +447,11 @@ func TestFooterEmptyStateIsDismissOnly(t *testing.T) {
 
 const goldenWidth = 57 // dialog.FloatWidthDefault — jobs' new default (I3)
 
-var goldenSingle = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│     Sync repo                                         │\n│  \uf00c  🭽▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  0%  │\n│     ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔      │\n│                                                       │\n│  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss                      │\n╰───────────────────────────────────────────────────────╯"
+var goldenSingle = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                                                       │\n│     1. Sync repo                                      │\n│  \uf00c  🭽▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  0%  │\n│     ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔      │\n│                                                       │\n│  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss                      │\n╰───────────────────────────────────────────────────────╯"
 
-var goldenMulti = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│        Tick 2 of 5                                    │\n│  ➜  \uf00c  ██████████████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  57.2%  │\n│        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔         │\n│        Fetching                                       │\n│     \uf00c  ████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾    10%  │\n│        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔         │\n│                                                       │\n│  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss · ↑↓/jk navigate     │\n╰───────────────────────────────────────────────────────╯"
+var goldenMulti = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                                                       │\n│        1. Tick 2 of 5                                 │\n│  ➜  \uf00c  ██████████████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  57.2%  │\n│        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔         │\n│        2. Fetching                                    │\n│     \uf00c  ████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾    10%  │\n│        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔         │\n│                                                       │\n│  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss · ↑↓/jk navigate     │\n╰───────────────────────────────────────────────────────╯"
 
-var goldenOverflow = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                           \U0010f077                           │\n│        msg b                                          │\n│     \uf00c  ████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  20%  │\n│        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│        msg c                                          │\n│  ➜  \uf00c  ████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  30%  │\n│        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│        msg d                                          │\n│     \uf00c  ████████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  40%  │\n│        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│                           \U0010f078                           │\n│  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss · ↑↓/jk navigate     │\n╰───────────────────────────────────────────────────────╯"
+var goldenOverflow = "╭───────────────────────────────────────────────────────╮\n│                                                       │\n│  ▓▓▓ Task runner                                      │\n│  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │\n│                           \U0010f077                           │\n│        2. msg b                                       │\n│     \uf00c  ████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  20%  │\n│        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│        3. msg c                                       │\n│  ➜  \uf00c  ████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  30%  │\n│        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│        4. msg d                                       │\n│     \uf00c  ████████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  40%  │\n│        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       │\n│                           \U0010f078                           │\n│  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss · ↑↓/jk navigate     │\n╰───────────────────────────────────────────────────────╯"
 
 // goldenEmpty is the persistent empty state (spec §6 rev): the frame stays
 // up with a single centered muted "No task running" line and a dismiss-only
@@ -465,7 +465,23 @@ var goldenEmpty = "╭───────────────────�
 // goldenWidth (57) — --no-frame doesn't subtract 2 for a border that no
 // longer exists, so the bar is 2 columns wider than goldenSingle's to fill
 // the reclaimed space (the frameless width-semantics contract).
-var goldenFramelessSingle = "                                                         \n  ▓▓▓ Task runner                                        \n  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  \n     Sync repo                                           \n  \uf00c  🭽▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  0%  \n     ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔      \n                                                         \n  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss                        "
+var goldenFramelessSingle = "                                                         \n  ▓▓▓ Task runner                                        \n  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  \n                                                         \n     1. Sync repo                                        \n  \uf00c  🭽▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  0%  \n     ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔      \n                                                         \n  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss                        "
+
+// goldenFramelessOverflowFill15 pins the pane host's production geometry
+// end to end: --no-frame at width 57 with --fill-height 15 and the overflow
+// worst case (5 jobs, cursor centered — both chevrons showing). 15 rows is
+// exactly snug here (chrome 4 + top slot 1 + 9 entry rows + bottom slot 1):
+// no padding is inserted, the down chevron sits DIRECTLY under the last
+// entry's bar bottom border, and the footer is the pane's last line — the
+// user-approved fixed-pane layout (job.zsh: h=15).
+var goldenFramelessOverflowFill15 = "                                                         \n  ▓▓▓ Task runner                                        \n  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  \n                            \U0010f077                            \n        2. msg b                                         \n     \uf00c  ████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  20%  \n        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       \n        3. msg c                                         \n  ➜  \uf00c  █████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  30%  \n        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       \n        4. msg d                                         \n     \uf00c  █████████████████▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔🭾  40%  \n        ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔       \n                            \U0010f078                            \n  \U000f0634 C cancel · \U000f0311 logs · \U000f12b7 dismiss · ↑↓/jk navigate       "
+
+// goldenFramelessEmptyFill15 pins the empty state under the same production
+// geometry: the "No task running" line right under the rule, the fill
+// padding below it, and the dismiss-only footer pinned to the pane's last
+// line — 15 rows exactly, so summoning with nothing running still fills the
+// fixed pane instead of leaving the footer mid-pane.
+var goldenFramelessEmptyFill15 = "                                                         \n  ▓▓▓ Task runner                                        \n  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  \n                     No task running                     \n                                                         \n                                                         \n                                                         \n                                                         \n                                                         \n                                                         \n                                                         \n                                                         \n                                                         \n                                                         \n  \U000f12b7 dismiss                                              "
 
 // capColumn returns the display column (not byte offset) of a bar row's cap
 // glyph — barCapRight, or barCapLeft for a 0%/indeterminate row that has no
@@ -593,13 +609,13 @@ func assertNoRowExceeds(t *testing.T, plain string, want int) {
 func TestRenderSingleJobNoCursor(t *testing.T) {
 	th := dialog.DefaultTheme()
 	jobsList := []Job{{ID: "a", Title: "Sync repo", Percent: 0.0, Icon: "glyph:tick"}}
-	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0, false))
+	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0, false, 0))
 
 	if plain != goldenSingle {
 		t.Fatalf("single/no-cursor golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenSingle)
 	}
-	if n := strings.Count(plain, "\n") + 1; n != 10 {
-		t.Errorf("rendered height = %d, want 10 (9 + the blank row before the footer, no down-indicator)", n)
+	if n := strings.Count(plain, "\n") + 1; n != 11 {
+		t.Errorf("rendered height = %d, want 11 (chrome 6 + the always-reserved top slot + 3 entry rows + the blank bottom slot)", n)
 	}
 	assertNoRowExceeds(t, plain, goldenWidth)
 }
@@ -613,13 +629,13 @@ func TestRenderSingleJobNoCursor(t *testing.T) {
 func TestRenderFramelessSingleJobGolden(t *testing.T) {
 	th := dialog.DefaultTheme()
 	jobsList := []Job{{ID: "a", Title: "Sync repo", Percent: 0.0, Icon: "glyph:tick"}}
-	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0, true))
+	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0, true, 0))
 
 	if plain != goldenFramelessSingle {
 		t.Fatalf("frameless single/no-cursor golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenFramelessSingle)
 	}
-	if n := strings.Count(plain, "\n") + 1; n != 8 {
-		t.Errorf("frameless rendered height = %d, want 8 (the framed golden's 10, minus the 2 border rows)", n)
+	if n := strings.Count(plain, "\n") + 1; n != 9 {
+		t.Errorf("frameless rendered height = %d, want 9 (the framed golden's 11, minus the 2 border rows)", n)
 	}
 	for _, bad := range []string{"╭", "╮", "╰", "╯", "│"} {
 		if strings.Contains(plain, bad) {
@@ -648,13 +664,13 @@ func TestRenderFramelessFramedByteIdentical(t *testing.T) {
 		{ID: "a", Title: "Sync repo", Message: "Tick 2 of 5", Percent: 57.2, Icon: "glyph:tick"},
 		{ID: "b", Title: "Warm cache", Message: "Fetching", Percent: 10.0, Icon: "glyph:tick"},
 	}
-	if got := strip(Render(single, 0, goldenWidth, th, testResolver(), 0, false)); got != goldenSingle {
+	if got := strip(Render(single, 0, goldenWidth, th, testResolver(), 0, false, 0)); got != goldenSingle {
 		t.Errorf("framed single render changed:\n got:\n%s\n\nwant:\n%s", got, goldenSingle)
 	}
-	if got := strip(Render(multi, 0, goldenWidth, th, testResolver(), 0, false)); got != goldenMulti {
+	if got := strip(Render(multi, 0, goldenWidth, th, testResolver(), 0, false, 0)); got != goldenMulti {
 		t.Errorf("framed multi render changed:\n got:\n%s\n\nwant:\n%s", got, goldenMulti)
 	}
-	if got := strip(Render(nil, 0, goldenWidth, th, testResolver(), 0, false)); got != goldenEmpty {
+	if got := strip(Render(nil, 0, goldenWidth, th, testResolver(), 0, false, 0)); got != goldenEmpty {
 		t.Errorf("framed empty-state render changed:\n got:\n%s\n\nwant:\n%s", got, goldenEmpty)
 	}
 }
@@ -679,7 +695,7 @@ func TestNaturalBarWidthFramelessWidensBar(t *testing.T) {
 // the retired ~1s completed beat.
 func TestRenderEmptyState(t *testing.T) {
 	th := dialog.DefaultTheme()
-	plain := strip(Render(nil, 0, goldenWidth, th, testResolver(), 0, false))
+	plain := strip(Render(nil, 0, goldenWidth, th, testResolver(), 0, false, 0))
 
 	if plain != goldenEmpty {
 		t.Fatalf("empty-state golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenEmpty)
@@ -699,13 +715,13 @@ func TestRenderMultiJobCursor(t *testing.T) {
 		{ID: "a", Title: "Sync repo", Message: "Tick 2 of 5", Percent: 57.2, Icon: "glyph:tick"},
 		{ID: "b", Title: "Warm cache", Message: "Fetching", Percent: 10.0, Icon: "glyph:tick"},
 	}
-	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0, false))
+	plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0, false, 0))
 
 	if plain != goldenMulti {
 		t.Fatalf("multi/cursor golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenMulti)
 	}
-	if n := strings.Count(plain, "\n") + 1; n != 13 {
-		t.Errorf("rendered height = %d, want 13 (12 + the blank row before the footer, no down-indicator)", n)
+	if n := strings.Count(plain, "\n") + 1; n != 14 {
+		t.Errorf("rendered height = %d, want 14 (chrome 6 + top slot + 6 entry rows + the blank bottom slot)", n)
 	}
 	if strings.Contains(plain, string(overflowUp)) || strings.Contains(plain, string(overflowDown)) {
 		t.Error("no overflow indicators expected when every job fits (maxVisible=3, only 2 jobs)")
@@ -733,13 +749,13 @@ func TestRenderOverflowBothIndicators(t *testing.T) {
 	// (indices 1..3 = b, c, d), leaving jobs both above (a) and below (e)
 	// the visible window — both overflow indicators must show, and the
 	// window shows exactly 3 entries (I1's spec-mandated count).
-	plain := strip(Render(jobsList, 2, goldenWidth, th, testResolver(), 0, false))
+	plain := strip(Render(jobsList, 2, goldenWidth, th, testResolver(), 0, false, 0))
 
 	if plain != goldenOverflow {
 		t.Fatalf("overflow/both-indicators golden mismatch:\n got:\n%s\n\nwant:\n%s", plain, goldenOverflow)
 	}
 	if n := strings.Count(plain, "\n") + 1; n != 17 {
-		t.Errorf("rendered height = %d, want exactly 17 (the worst-case ceiling; no blank row here — the down-indicator IS the last thing before the footer)", n)
+		t.Errorf("rendered height = %d, want exactly 17 (the framed worst-case ceiling; the down chevron occupies the bottom slot, directly before the footer)", n)
 	}
 	if strings.Contains(plain, "msg a") || strings.Contains(plain, "msg e") {
 		t.Error("jobs outside the 3-entry window must not render")
@@ -769,11 +785,11 @@ func TestRenderBarWidthClamp(t *testing.T) {
 	natural := NaturalBarWidth(jobsList, 0, goldenWidth, false)
 
 	// barWidth=0: no clamp, renders at the natural width.
-	plain0 := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0, false))
+	plain0 := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0, false, 0))
 
 	// A ratchet smaller than natural must narrow the rendered bars.
 	clamp := natural - 5
-	plainClamped := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), clamp, false))
+	plainClamped := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), clamp, false, 0))
 	capsClamped := barCapColumns(plainClamped)
 	capsNatural := barCapColumns(plain0)
 	if len(capsClamped) != 2 || len(capsNatural) != 2 {
@@ -794,7 +810,7 @@ func TestRenderBarWidthClamp(t *testing.T) {
 
 	// A ratchet LARGER than natural must have no effect (Render only ever
 	// narrows, it never widens past the natural geometry).
-	plainWide := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), natural+10, false))
+	plainWide := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), natural+10, false, 0))
 	if plainWide != plain0 {
 		t.Error("a ratchet wider than natural must not change the render")
 	}
@@ -833,10 +849,156 @@ func TestFooterWidthStress(t *testing.T) {
 		for _, w := range widths {
 			for _, cursor := range sc.cursors {
 				t.Run(fmt.Sprintf("%s/width=%d/cursor=%d", sc.name, w, cursor), func(t *testing.T) {
-					plain := strip(Render(sc.jobs, cursor, w, th, testResolver(), 0, false))
+					plain := strip(Render(sc.jobs, cursor, w, th, testResolver(), 0, false, 0))
 					assertNoRowExceeds(t, plain, w)
 				})
 			}
+		}
+	}
+}
+
+// --- fillHeight: the fixed-pane footer-pinning contract (the pane host
+// runs a FIXED 15-row float with live resize suspended; --fill-height pads
+// blank background rows above the footer so the hint row lands on the
+// pane's last line instead of hugging the content). -------------------------
+
+// TestRenderFillHeightPadsToExactHeight: with fillHeight set, every state
+// renders EXACTLY that many rows, the footer is the last row, and rows
+// never exceed the requested width. fillHeight only ever pads — a render
+// naturally taller than fillHeight is left alone (no truncation).
+func TestRenderFillHeightPadsToExactHeight(t *testing.T) {
+	th := dialog.DefaultTheme()
+	single := []Job{{ID: "a", Title: "Sync repo", Percent: 0.0, Icon: "glyph:tick"}}
+	var overflow []Job
+	for i := 0; i < 5; i++ {
+		overflow = append(overflow, Job{ID: fmt.Sprintf("j%d", i), Title: fmt.Sprintf("Job %d", i), Message: fmt.Sprintf("msg %d", i), Percent: float64(10 * (i + 1)), Icon: "glyph:tick"})
+	}
+	scenarios := []struct {
+		name string
+		jobs []Job
+	}{
+		{"empty", nil},
+		{"single", single},
+		{"overflow", overflow},
+	}
+	for _, sc := range scenarios {
+		t.Run(sc.name, func(t *testing.T) {
+			plain := strip(Render(sc.jobs, 0, goldenWidth, th, testResolver(), 0, true, 15))
+			lines := strings.Split(plain, "\n")
+			if len(lines) != 15 {
+				t.Fatalf("height = %d, want exactly 15", len(lines))
+			}
+			if last := lines[len(lines)-1]; !strings.Contains(last, string(hintDismiss)) {
+				t.Errorf("footer must be the LAST row (pinned to the pane bottom), got %q", last)
+			}
+			assertNoRowExceeds(t, plain, goldenWidth)
+		})
+	}
+
+	// Padding-only: a fillHeight below the natural height changes nothing.
+	natural := strip(Render(single, 0, goldenWidth, th, testResolver(), 0, true, 0))
+	if got := strip(Render(single, 0, goldenWidth, th, testResolver(), 0, true, 5)); got != natural {
+		t.Error("fillHeight below the natural height must not shrink or alter the render")
+	}
+	// fillHeight=0 is "off": byte-identical to the pre-fill render.
+	if got := strip(Render(single, 0, goldenWidth, th, testResolver(), 0, true, 0)); got != natural {
+		t.Error("fillHeight=0 must be a no-op")
+	}
+}
+
+// TestRenderFillHeightProductionGoldens pins the two byte-exact renders the
+// pane host actually ships (--no-frame --width 57 --fill-height 15): the
+// snug overflow worst case (down chevron directly under the last entry's
+// bar bottom border — the user's "no empty line" sign-off) and the padded
+// empty state.
+func TestRenderFillHeightProductionGoldens(t *testing.T) {
+	th := dialog.DefaultTheme()
+	var overflow []Job
+	for i, id := range []string{"a", "b", "c", "d", "e"} {
+		overflow = append(overflow, Job{ID: id, Title: "Job " + strings.ToUpper(id), Message: "msg " + id, Percent: float64(10 * (i + 1)), Icon: "glyph:tick"})
+	}
+	if got := strip(Render(overflow, 2, goldenWidth, th, testResolver(), 0, true, 15)); got != goldenFramelessOverflowFill15 {
+		t.Errorf("frameless overflow fill-15 golden mismatch:\n got:\n%s\n\nwant:\n%s", got, goldenFramelessOverflowFill15)
+	}
+	if got := strip(Render(nil, 0, goldenWidth, th, testResolver(), 0, true, 15)); got != goldenFramelessEmptyFill15 {
+		t.Errorf("frameless empty fill-15 golden mismatch:\n got:\n%s\n\nwant:\n%s", got, goldenFramelessEmptyFill15)
+	}
+}
+
+// TestRenderLayoutStability pins the two anti-jump rules the fixed pane
+// depends on (both born from live defects):
+//
+//  1. Entries always start at the same row — the top indicator slot is an
+//     unconditional row (blank without hidden-above entries), so neither
+//     the up chevron appearing nor the task count crossing into overflow
+//     shifts the entries ("make the tasks always render one line down").
+//  2. For a fixed job list, the render height never depends on the cursor —
+//     a height that did made the pane-host resize hook flap per keystroke
+//     and corrupted the tmux window's manual size.
+func TestRenderLayoutStability(t *testing.T) {
+	th := dialog.DefaultTheme()
+	firstEntryRow := func(plain string) int {
+		for i, l := range strings.Split(plain, "\n") {
+			if strings.Contains(l, ". ") { // the "N. " index prefix
+				return i
+			}
+		}
+		return -1
+	}
+	// Rule 1: 1, 2 (cursor appears), 3 (window full), 5 (overflow) jobs —
+	// the first entry's msg row must sit on the same row in every render.
+	var want int
+	for _, n := range []int{1, 2, 3, 5} {
+		var jobsList []Job
+		for i := 0; i < n; i++ {
+			jobsList = append(jobsList, Job{ID: fmt.Sprintf("j%d", i), Title: fmt.Sprintf("Job %d", i), Percent: 50, Icon: "glyph:tick"})
+		}
+		plain := strip(Render(jobsList, 0, goldenWidth, th, testResolver(), 0, false, 0))
+		row := firstEntryRow(plain)
+		if row < 0 {
+			t.Fatalf("n=%d: no entry row found", n)
+		}
+		if n == 1 {
+			want = row
+		} else if row != want {
+			t.Errorf("n=%d: first entry at row %d, want %d (entries must never shift)", n, row, want)
+		}
+	}
+	// Rule 2: height is cursor-independent, with and without fillHeight.
+	var jobsList []Job
+	for i := 0; i < 6; i++ {
+		jobsList = append(jobsList, Job{ID: fmt.Sprintf("j%d", i), Title: fmt.Sprintf("Job %d", i), Percent: float64(i * 10), Icon: "glyph:tick"})
+	}
+	for _, fill := range []int{0, 15} {
+		heights := map[int]bool{}
+		for cursor := 0; cursor < len(jobsList); cursor++ {
+			plain := strip(Render(jobsList, cursor, goldenWidth, th, testResolver(), 0, true, fill))
+			heights[strings.Count(plain, "\n")+1] = true
+		}
+		if len(heights) != 1 {
+			t.Errorf("fill=%d: render height varies with cursor position: %v", fill, heights)
+		}
+	}
+}
+
+// TestRenderEntryIndexIsFullListPosition: the "N. " prefix is the job's
+// 1-based position in the FULL list, not in the visible window — scrolling
+// keeps each task's number stable (jobs 2..4 visible => "2."/"3."/"4.").
+func TestRenderEntryIndexIsFullListPosition(t *testing.T) {
+	th := dialog.DefaultTheme()
+	var jobsList []Job
+	for i := 0; i < 5; i++ {
+		jobsList = append(jobsList, Job{ID: fmt.Sprintf("j%d", i), Title: fmt.Sprintf("Job %d", i), Message: fmt.Sprintf("msg %d", i), Percent: 50, Icon: "glyph:tick"})
+	}
+	plain := strip(Render(jobsList, 2, goldenWidth, th, testResolver(), 0, false, 0))
+	for _, want := range []string{"2. msg 1", "3. msg 2", "4. msg 3"} {
+		if !strings.Contains(plain, want) {
+			t.Errorf("scrolled window missing full-list index %q:\n%s", want, plain)
+		}
+	}
+	for _, bad := range []string{"1. msg", "5. msg"} {
+		if strings.Contains(plain, bad) {
+			t.Errorf("out-of-window entry %q must not render", bad)
 		}
 	}
 }
@@ -851,7 +1013,7 @@ func TestRowBudget(t *testing.T) {
 			jobsList = append(jobsList, Job{ID: fmt.Sprintf("j%02d", i), Title: fmt.Sprintf("Job %d", i), Percent: float64(i)})
 		}
 		for cursor := 0; cursor < n; cursor++ {
-			plain := strip(Render(jobsList, cursor, 50, th, testResolver(), 0, false))
+			plain := strip(Render(jobsList, cursor, 50, th, testResolver(), 0, false, 0))
 			if h := len(strings.Split(plain, "\n")); h > 17 {
 				t.Fatalf("n=%d cursor=%d: height=%d, want <=17", n, cursor, h)
 			}
@@ -903,7 +1065,7 @@ func TestGaugeStyleAppliesOverride(t *testing.T) {
 	innerW := dialog.InnerWidth(50)
 	c := computeCols(innerW, false, 5) // fieldW=5 ("57.2%")
 	job := Job{Title: "Sync repo", Percent: 57.2, Icon: "glyph:tick"}
-	lines := entryLines(job, false, c, innerW, th, testResolver())
+	lines := entryLines(job, 1, false, c, innerW, th, testResolver())
 
 	barRow, underEdgeRow := lines[1], lines[2]
 	if !strings.Contains(barRow, wantSGR) {
@@ -919,19 +1081,24 @@ func TestGaugeStyleAppliesOverride(t *testing.T) {
 }
 
 // TestRenderRightCapSurvivesOverflowAndClamp is the render-level regression
-// matrix for defect 1 (right cap missing again): every combination of
-// window position (first/middle/last visible), overflow (5 jobs against
-// maxVisible=3), and shared bar width (natural vs ratchet-clamped down to
-// barW=1, the extreme that provoked both the 38951d7 near-0% regression and
-// its near-100% mirror this fix closes) must still land the cap the
-// renderBar contract promises for each entry's own pct — decoded straight
-// off the real Render() output, not just renderBar in isolation, so any
-// hole in the window/column plumbing (not just renderBar's own switch)
-// would show up here too. jobsList mixes every boundary state in one frame:
+// matrix for the missing-cap defect: every combination of window position
+// (first/middle/last visible), overflow (5 jobs against maxVisible=3), and
+// shared bar width (natural vs ratchet-clamped down to barW=1, the extreme
+// that provoked both the near-0% regression and its near-100% mirror) must
+// still land the caps the renderBar contract promises for each entry's own
+// pct — decoded straight off the real Render() output, not just renderBar
+// in isolation, so any hole in the window/column plumbing would show up
+// here too. jobsList mixes every boundary state in one frame:
 // indeterminate, 0%, a "just started" pct that rounds DOWN to 0 filled
 // cells, a "nearly done" pct that rounds UP to filled==barW under clamp,
 // and true 100% — cycled across cursor positions so each state visits the
 // window's first, middle, and last visible row in turn.
+//
+// The right-cap expectation encodes the approved contract directly: below
+// 100% the right cap is always present, EXCEPT the one degenerate geometry
+// where it cannot be — a no-fill bar (pct<=0, or rounded fill of 0 cells)
+// at barW==1, whose single cell goes to the LEFT cap (the full frame
+// collapsed to its left edge).
 func TestRenderRightCapSurvivesOverflowAndClamp(t *testing.T) {
 	th := dialog.DefaultTheme()
 	resolver := testResolver()
@@ -954,7 +1121,7 @@ func TestRenderRightCapSurvivesOverflowAndClamp(t *testing.T) {
 						c.barW = bw
 					}
 
-					plain := strip(Render(jobsList, cursor, width, th, resolver, bw, frameless))
+					plain := strip(Render(jobsList, cursor, width, th, resolver, bw, frameless, 0))
 					lines := strings.Split(plain, "\n")
 					var barRows []string
 					for _, l := range lines {
@@ -973,7 +1140,12 @@ func TestRenderRightCapSurvivesOverflowAndClamp(t *testing.T) {
 								i, pct, row, c.barW, barRows[row], wantBar)
 						}
 						hasRight := strings.ContainsRune(barRows[row], barCapRight)
-						wantRight := pct > 0 && pct < 100
+						filled := 0
+						if pct > 0 {
+							filled = int(math.Round(pct / 100 * float64(c.barW)))
+						}
+						noFill := pct <= 0 || filled == 0
+						wantRight := pct < 100 && !(noFill && c.barW == 1)
 						if hasRight != wantRight {
 							t.Errorf("job idx=%d pct=%v (window row %d, barW=%d): right cap present=%v, want %v\n row: %q",
 								i, pct, row, c.barW, hasRight, wantRight, barRows[row])
