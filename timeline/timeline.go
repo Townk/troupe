@@ -158,8 +158,17 @@ func (u *ui) frame() string {
 			tg = " "
 		}
 		if i+1 == u.rungIdx && bg != "" {
-			pad1 := strings.Repeat(" ", max(0, width-3-len(date)))
-			pad2 := strings.Repeat(" ", max(0, width-3-len(clock)))
+			// NBSP pads, not spaces: tmux's client-redraw optimizer treats a
+			// trailing run of SPACE cells that carry only a background as
+			// erasable — it emits bg-OFF + EL ([49m[K) in their
+			// place, so the highlight bar rendered short of full width
+			// under tmux (live tm --diff find, 2026-08-17; zellij redraws
+			// the same bytes faithfully). NBSP renders just as blank but is
+			// not a "blank" to the optimizer, so the bg survives. The
+			// pickers never hit this: every troupe-frame row ends in a
+			// border glyph, so there is no trailing blank run to optimize.
+			pad1 := strings.Repeat("\u00a0", max(0, width-3-len(date)))
+			pad2 := strings.Repeat("\u00a0", max(0, width-3-len(clock)))
 			rows = append(rows,
 				row{bg + " " + gc + "●" + reset + bg + " " + date + pad1 + reset, i + 1},
 				row{bg + " " + gc + tg + reset + bg + " " + clock + pad2 + reset, i + 1})
