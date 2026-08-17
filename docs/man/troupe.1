@@ -111,6 +111,82 @@ long\-lived mode: cancel/logs stream to stdout without quitting (ESC/q exits); i
 .TP
 \fB\-\-no\-frame\fR
 render without the dashboard's own rounded border — for pane hosts (e.g. a tmux floating pane) whose own chrome already frames the content; \-\-width becomes the exact total content width (no −2 for borders)
+.TP
+\fB\-\-fill\-height\fR \fI<rows>\fR
+pad the render with background rows above the footer to exactly this many total rows — pins the hints to the bottom of a fixed\-height pane host (0: no padding)
+.SS "troupe frame"
+.PP
+\fBtroupe frame \-\- <cmd>... [flags]\fR
+.PP
+titled box + footer chrome composited around a child TUI in a sub\-pty (the pickers' float frame; ported from pty\-frame)
+.TP
+\fB\-\-title\fR \fI<t>\fR
+static pane title in the ▓▓▓ header
+.TP
+\fB\-\-title\-file\fR \fI<file>\fR
+file re\-read live for a dynamic title
+.TP
+\fB\-\-hints\fR \fI<line>\fR
+pre\-colored footer hints line (frame owns only position + background)
+.TP
+\fB\-\-bg\fR \fI<hex>\fR
+frame background (environment: TROUPE_FRAME_BG)
+.TP
+\fB\-\-fg\fR \fI<hex>\fR
+default foreground (environment: TROUPE_FRAME_FG)
+.TP
+\fB\-\-border\-color\fR \fI<hex>\fR
+outer box color (environment: TROUPE_FRAME_BORDER_COLOR)
+.TP
+\fB\-\-title\-color\fR \fI<hex>\fR
+title color while the pane is focused (environment: TROUPE_FRAME_TITLE_COLOR)
+.TP
+\fB\-\-title\-color\-blur\fR \fI<hex>\fR
+title color while unfocused (with \-\-focus\-file) (environment: TROUPE_FRAME_TITLE_COLOR_BLUR)
+.TP
+\fB\-\-rule\-color\fR \fI<hex>\fR
+header rule color (environment: TROUPE_FRAME_RULE_COLOR)
+.TP
+\fB\-\-focus\-file\fR \fI<file>\fR
+focus\-state file polled to swap active/blurred chrome
+.TP
+\fB\-\-focus\-remap\fR \fI<src:active:blur>\fR
+remap a child bg color (hex triple) by focus state
+.TP
+\fB\-\-focus\-remap\-cols\fR \fI<n>\fR
+column band the focus remap scans around
+.TP
+\fB\-\-focus\-remap\-fg\fR \fI<hex>\fR
+fg override applied with the focus remap
+.TP
+\fB\-\-bare\fR
+lens mode: no box/rule — title row only, child at full pane width
+.TP
+\fB\-\-tui\fR
+child is a full\-screen TUI owning its chrome (stdin/stdout are the sub\-pty), not an fzf\-style filter
+.SS "troupe timeline"
+.PP
+\fBtroupe timeline <session\-dir> [flags]\fR
+.PP
+the scrub\-session timeline pane (ported from tm\-timeline)
+.TP
+\fB\-\-active\-bg\fR \fI<hex>\fR
+highlight bg while focused (environment: TROUPE_TIMELINE_ACTIVE_BG)
+.TP
+\fB\-\-inactive\-bg\fR \fI<hex>\fR
+highlight bg while unfocused (environment: TROUPE_TIMELINE_INACTIVE_BG)
+.TP
+\fB\-\-key\-fg\fR \fI<hex>\fR
+footer key color (environment: TROUPE_TIMELINE_KEY_FG)
+.TP
+\fB\-\-hint\-fg\fR \fI<hex>\fR
+footer hint color (environment: TROUPE_TIMELINE_HINT_FG)
+.TP
+\fB\-\-title\-fg\fR \fI<hex>\fR
+pane title color (environment: TROUPE_TIMELINE_TITLE_FG)
+.TP
+\fB\-\-sep\-fg\fR \fI<hex>\fR
+separator rule color (environment: TROUPE_TIMELINE_SEP_FG)
 .SH "FLAGS (every subcommand)"
 .PP
 Every subcommand except jobs additionally accepts (jobs has no

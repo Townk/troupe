@@ -9,6 +9,8 @@ _troupe_commands() {
     'choose:select from items; selection printed to stdout (--multi one per line)'
     'form:multi-field form from a JSON spec; key=value lines (or --json)'
     'jobs:the task dashboard; a selected action prints one line (empty on dismiss)'
+    'frame:titled box + footer chrome composited around a child TUI in a sub-pty (the pickers'\'' float frame; ported from pty-frame)'
+    'timeline:the scrub-session timeline pane (ported from tm-timeline)'
   )
   _describe -t commands 'command' commands
 }
@@ -169,6 +171,70 @@ _troupe_cmd_jobs() {
     '--select[job id to start the cursor on, if still live (resize relaunch cursor preservation)]:id:' \
     '--follow[long-lived mode\: cancel/logs stream to stdout without quitting (ESC/q exits); ignores --launched-height; honors TROUPE_RESIZE_CMD (opaque %h/%w resize-hook command, run on a debounced height change)]' \
     '--no-frame[render without the dashboard'\''s own rounded border — for pane hosts (e.g. a tmux floating pane) whose own chrome already frames the content; --width becomes the exact total content width (no −2 for borders)]' \
+    '--fill-height[pad the render with background rows above the footer to exactly this many total rows — pins the hints to the bottom of a fixed-height pane host (0\: no padding)]:rows:' \
+    '--theme-accent[title accent color (hex) (env TROUPE_THEME_ACCENT, falls back to ASK_THEME_ACCENT)]:hex:' \
+    '--theme-border[default border/focus color (hex) (env TROUPE_THEME_BORDER, falls back to ASK_THEME_BORDER)]:hex:' \
+    '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
+    '--theme-warning[warning variant color (hex) (env TROUPE_THEME_WARNING, falls back to ASK_THEME_WARNING)]:hex:' \
+    '--theme-base[dark fg for warning focused button (hex) (env TROUPE_THEME_BASE, falls back to ASK_THEME_BASE)]:hex:' \
+    '--theme-text[body text color (hex) (env TROUPE_THEME_TEXT, falls back to ASK_THEME_TEXT)]:hex:' \
+    '--theme-muted[hint words / comment color (hex) (env TROUPE_THEME_MUTED, falls back to ASK_THEME_MUTED)]:hex:' \
+    '--theme-rule[title rule / scroll track color (hex) (env TROUPE_THEME_RULE, falls back to ASK_THEME_RULE)]:hex:' \
+    '--theme-key[hint key-binding color (hex) (env TROUPE_THEME_KEY, falls back to ASK_THEME_KEY)]:hex:' \
+    '--theme-field-border[inner input box border (hex) (env TROUPE_THEME_FIELD_BORDER, falls back to ASK_THEME_FIELD_BORDER)]:hex:' \
+    '--theme-button-bg[unselected button bg (hex) (env TROUPE_THEME_BUTTON_BG, falls back to ASK_THEME_BUTTON_BG)]:hex:' \
+    '--theme-button-fg[unselected button fg (hex) (env TROUPE_THEME_BUTTON_FG, falls back to ASK_THEME_BUTTON_FG)]:hex:' \
+    '--theme-button-sel-bg[selected button bg (hex) (env TROUPE_THEME_BUTTON_SEL_BG, falls back to ASK_THEME_BUTTON_SEL_BG)]:hex:' \
+    '--theme-button-sel-fg[selected button fg (hex) (env TROUPE_THEME_BUTTON_SEL_FG, falls back to ASK_THEME_BUTTON_SEL_FG)]:hex:' \
+    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:' \
+    '--theme-gauge[jobs bar fill/caps/under-edge color (hex) (env TROUPE_THEME_GAUGE, falls back to ASK_THEME_GAUGE)]:hex:'
+}
+
+_troupe_cmd_frame() {
+  _arguments \
+    '1::prompt:' \
+    '--title[static pane title in the ▓▓▓ header]:t:' \
+    '--title-file[file re-read live for a dynamic title]:file:' \
+    '--hints[pre-colored footer hints line (frame owns only position + background)]:line:' \
+    '--bg[frame background (env TROUPE_FRAME_BG)]:hex:' \
+    '--fg[default foreground (env TROUPE_FRAME_FG)]:hex:' \
+    '--border-color[outer box color (env TROUPE_FRAME_BORDER_COLOR)]:hex:' \
+    '--title-color[title color while the pane is focused (env TROUPE_FRAME_TITLE_COLOR)]:hex:' \
+    '--title-color-blur[title color while unfocused (with --focus-file) (env TROUPE_FRAME_TITLE_COLOR_BLUR)]:hex:' \
+    '--rule-color[header rule color (env TROUPE_FRAME_RULE_COLOR)]:hex:' \
+    '--focus-file[focus-state file polled to swap active/blurred chrome]:file:' \
+    '--focus-remap[remap a child bg color (hex triple) by focus state]:src:active:blur:' \
+    '--focus-remap-cols[column band the focus remap scans around]:n:' \
+    '--focus-remap-fg[fg override applied with the focus remap]:hex:' \
+    '--bare[lens mode\: no box/rule — title row only, child at full pane width]' \
+    '--tui[child is a full-screen TUI owning its chrome (stdin/stdout are the sub-pty), not an fzf-style filter]' \
+    '--theme-accent[title accent color (hex) (env TROUPE_THEME_ACCENT, falls back to ASK_THEME_ACCENT)]:hex:' \
+    '--theme-border[default border/focus color (hex) (env TROUPE_THEME_BORDER, falls back to ASK_THEME_BORDER)]:hex:' \
+    '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
+    '--theme-warning[warning variant color (hex) (env TROUPE_THEME_WARNING, falls back to ASK_THEME_WARNING)]:hex:' \
+    '--theme-base[dark fg for warning focused button (hex) (env TROUPE_THEME_BASE, falls back to ASK_THEME_BASE)]:hex:' \
+    '--theme-text[body text color (hex) (env TROUPE_THEME_TEXT, falls back to ASK_THEME_TEXT)]:hex:' \
+    '--theme-muted[hint words / comment color (hex) (env TROUPE_THEME_MUTED, falls back to ASK_THEME_MUTED)]:hex:' \
+    '--theme-rule[title rule / scroll track color (hex) (env TROUPE_THEME_RULE, falls back to ASK_THEME_RULE)]:hex:' \
+    '--theme-key[hint key-binding color (hex) (env TROUPE_THEME_KEY, falls back to ASK_THEME_KEY)]:hex:' \
+    '--theme-field-border[inner input box border (hex) (env TROUPE_THEME_FIELD_BORDER, falls back to ASK_THEME_FIELD_BORDER)]:hex:' \
+    '--theme-button-bg[unselected button bg (hex) (env TROUPE_THEME_BUTTON_BG, falls back to ASK_THEME_BUTTON_BG)]:hex:' \
+    '--theme-button-fg[unselected button fg (hex) (env TROUPE_THEME_BUTTON_FG, falls back to ASK_THEME_BUTTON_FG)]:hex:' \
+    '--theme-button-sel-bg[selected button bg (hex) (env TROUPE_THEME_BUTTON_SEL_BG, falls back to ASK_THEME_BUTTON_SEL_BG)]:hex:' \
+    '--theme-button-sel-fg[selected button fg (hex) (env TROUPE_THEME_BUTTON_SEL_FG, falls back to ASK_THEME_BUTTON_SEL_FG)]:hex:' \
+    '--theme-scroll-thumb[scroll thumb color (hex) (env TROUPE_THEME_SCROLL_THUMB, falls back to ASK_THEME_SCROLL_THUMB)]:hex:' \
+    '--theme-gauge[jobs bar fill/caps/under-edge color (hex) (env TROUPE_THEME_GAUGE, falls back to ASK_THEME_GAUGE)]:hex:'
+}
+
+_troupe_cmd_timeline() {
+  _arguments \
+    '1::prompt:' \
+    '--active-bg[highlight bg while focused (env TROUPE_TIMELINE_ACTIVE_BG)]:hex:' \
+    '--inactive-bg[highlight bg while unfocused (env TROUPE_TIMELINE_INACTIVE_BG)]:hex:' \
+    '--key-fg[footer key color (env TROUPE_TIMELINE_KEY_FG)]:hex:' \
+    '--hint-fg[footer hint color (env TROUPE_TIMELINE_HINT_FG)]:hex:' \
+    '--title-fg[pane title color (env TROUPE_TIMELINE_TITLE_FG)]:hex:' \
+    '--sep-fg[separator rule color (env TROUPE_TIMELINE_SEP_FG)]:hex:' \
     '--theme-accent[title accent color (hex) (env TROUPE_THEME_ACCENT, falls back to ASK_THEME_ACCENT)]:hex:' \
     '--theme-border[default border/focus color (hex) (env TROUPE_THEME_BORDER, falls back to ASK_THEME_BORDER)]:hex:' \
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
@@ -218,6 +284,12 @@ _troupe() {
           ;;
         jobs)
           _troupe_cmd_jobs
+          ;;
+        frame)
+          _troupe_cmd_frame
+          ;;
+        timeline)
+          _troupe_cmd_timeline
           ;;
       esac
       ;;

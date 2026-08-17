@@ -5,6 +5,41 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-08-17
+
+### Added
+
+- `troupe frame` (`frame/`): the titled-box compositor around a child TUI,
+  ported verbatim from the chezmoi custom-builds `pty-frame` binary — the
+  float chrome the fzf pickers and the tm-scrub lenses run inside. Same
+  CLI contract flag for flag (`--title[-file]`, `--hints`, the color
+  flags, `--focus-file`, `--focus-remap[-cols/-fg]`, `--bare`, `--tui`,
+  `-- CMD…`), same child env (`PTY_FRAME_COLUMNS`/`PTY_FRAME_LINES`),
+  same lenient unknown-flag parsing, and the child's exit code relays
+  through. Verified byte-identical against the original binary under a
+  scripted pty (boxed and `--bare` modes).
+- `troupe timeline` (`timeline/`): the scrub-session timeline pane,
+  ported verbatim from custom-builds `tm-timeline` — same flags and
+  session-file contract (`ladder`/`anchor`/`rung`/`closed`/`focus`,
+  `BKP_TM_BIN`). Also verified byte-identical under a scripted pty.
+- Env color seeding for both ported widgets, injected by the CLI wrapper
+  so the ported parsers stay verbatim: each color flag falls back to
+  `TROUPE_FRAME_<FLAG>` / `TROUPE_TIMELINE_<FLAG>` (dashes →
+  underscores); explicit flags win (flag > env > default, same
+  precedence as the dialog verbs' `--theme-*`). Scoped per widget rather
+  than `TROUPE_THEME_*`: these are widget-local colors, not dialog theme
+  tokens, and a future dialog `--theme-bg` would collide with frame's
+  `--bg` under a shared prefix. No `ASK_*` fallback — the originals
+  never read env.
+- `troupe frame -h` / `troupe timeline -h` render house help from the
+  docs registry (the original binaries had none); the man page and zsh
+  completion cover both subcommands via docgen.
+
+### Fixed
+
+- `jobs`: the `--fill-height` flag was missing from the docs registry
+  (man page/completion/`troupe jobs -h`) — added.
+
 ## [0.1.0] - 2026-08-17
 
 ### Added

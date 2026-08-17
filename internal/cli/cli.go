@@ -88,6 +88,10 @@ func Run(args []string) int {
 		return runFormCmd(args[2:])
 	case "jobs":
 		return runJobsCmd(args[2:])
+	case "frame":
+		return runFrameCmd(args[2:])
+	case "timeline":
+		return runTimelineCmd(args[2:])
 	default:
 		fmt.Fprintf(os.Stderr, "troupe: unknown subcommand %q\n", args[1])
 		usage(os.Stderr)

@@ -54,8 +54,11 @@ from the checked-in artifacts:
 | Framed child (titled-box compositor) | `troupe/frame` | `troupe frame -- CMD…` | v0.2 |
 | Scrub timeline pane | `troupe/timeline` | `troupe timeline <session-dir>` | v0.2 |
 
-Exit codes are consistent across every widget: `0` submit/affirmative ·
-`1` confirm-negative · `130` cancel · `2` usage.
+Exit codes are consistent across the dialog widgets and jobs: `0`
+submit/affirmative · `1` confirm-negative · `130` cancel · `2` usage.
+`troupe frame` relays the CHILD's exit code (its whole job is to get out
+of the way); `troupe timeline` exits `0` on quit/close, `1` on an empty
+ladder, `2` on usage.
 
 ## Library usage
 
