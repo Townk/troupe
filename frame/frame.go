@@ -102,10 +102,22 @@ const (
 
 type cell struct {
 	r     rune
+	mark  string // zero-width runes that follow r (a variation selector, a combining accent)
 	fg    color
 	bg    color
 	attrs uint8
 }
+
+// markedCell is a cell blit redraws after its row: where, how, and what.
+type markedCell struct {
+	x    int
+	sgr  string
+	text string
+}
+
+// maxMarks bounds how many zero-width runes one cell keeps: a real cluster
+// has one or two, and a stream of them must not grow a cell without limit.
+const maxMarks = 4
 
 type grid struct {
 	w, h           int
@@ -224,7 +236,13 @@ func (g *grid) put(r rune) {
 	}
 	w := runewidth.RuneWidth(r)
 	if w == 0 {
-		return // combining/zero-width: drop (good enough for fzf)
+		// A zero-width rune belongs to the character before it. Dropping it
+		// changes what that character IS: "♻" + U+FE0F is the colour emoji,
+		// "♻" alone the monochrome text glyph — so every such emoji in a
+		// picker lost its colour on a terminal with no font override to
+		// force it back.
+		g.mark(r)
+		return
 	}
 	if g.curX >= g.w {
 		g.curX = g.w - 1 // autowrap off: clamp
@@ -235,6 +253,28 @@ func (g *grid) put(r rune) {
 	}
 	g.curX += w
 	g.lastGraphic = r
+}
+
+// mark attaches a zero-width rune to the last character written on the
+// cursor's row: the cell left of the cursor, stepping back over a wide
+// character's trailer. At the start of a row there is nothing to attach to,
+// and the rune is dropped.
+func (g *grid) mark(r rune) {
+	if g.curX <= 0 {
+		return
+	}
+	x := g.curX - 1
+	if x >= g.w {
+		x = g.w - 1
+	}
+	row := g.cells[g.curY]
+	for x > 0 && row[x].r == 0 {
+		x--
+	}
+	if row[x].r == 0 || len([]rune(row[x].mark)) >= maxMarks {
+		return
+	}
+	row[x].mark += string(r)
 }
 
 func (g *grid) feed(data []byte) {
@@ -982,6 +1022,10 @@ func (a *app) blit() {
 	for y := 0; y < a.g.h; y++ {
 		moveTo(&b, a.rowOff+y, a.colOff)
 		prev := ""
+		// Marked cells (a base + zero-width runes, e.g. an emoji and its
+		// U+FE0F) are written with the row as the bare base, then again
+		// after it — see the loop below this one.
+		var marked []markedCell
 		for x := 0; x < a.g.w; x++ {
 			c := a.g.cells[y][x]
 			if c.r == 0 {
@@ -1033,8 +1077,23 @@ func (a *app) blit() {
 				r = ' '
 			}
 			b.WriteRune(r)
+			if c.mark != "" {
+				marked = append(marked, markedCell{x: x, sgr: sgr, text: string(r) + c.mark})
+			}
 		}
 		b.WriteString("\x1b[0m")
+		// Terminals disagree on how wide a base + U+FE0F is: one cell or two.
+		// Written inline it would shift the rest of the row on the ones that
+		// say two, and a cell written after it would wipe the second half of
+		// the emoji there. Drawn last, re-anchored to its own column, it lands
+		// in the right place either way, over the padding cell the pickers
+		// leave after it.
+		for _, m := range marked {
+			moveTo(&b, a.rowOff+y, a.colOff+m.x)
+			b.WriteString(m.sgr)
+			b.WriteString(m.text)
+			b.WriteString("\x1b[0m")
+		}
 	}
 	moveTo(&b, a.rowOff+a.g.curY, a.colOff+a.g.curX)
 	if a.g.cursorVisible {

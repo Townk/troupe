@@ -8,6 +8,9 @@ package frame
 // live inside a picker float.
 
 import (
+	"io"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -160,4 +163,139 @@ func TestRunMissingChildIsUsageError(t *testing.T) {
 	if code := Run([]string{"--title", "T"}); code != 2 {
 		t.Errorf("Run without a child = %d, want 2", code)
 	}
+}
+
+// A zero-width rune belongs to the character before it. The variation
+// selector U+FE0F is the one that matters to the pickers: "♻" followed by it
+// is the colour emoji, "♻" alone is a monochrome text glyph. The compositor
+// used to drop every zero-width rune ("good enough for fzf"), which turned
+// every such emoji in a picker float into its text form on a terminal that
+// has no per-codepoint font override.
+func TestGridKeepsZeroWidthRunesOnTheirBase(t *testing.T) {
+	g := newGrid(10, 1)
+	g.feed([]byte("a♻️ b"))
+	if got := g.cells[0][1]; got.r != '♻' || got.mark != "️" {
+		t.Errorf("cell 1 = %q + mark %q, want ♻ + U+FE0F", got.r, got.mark)
+	}
+	if got := g.cells[0][0]; got.mark != "" {
+		t.Errorf("cell 0 mark = %q, want none", got.mark)
+	}
+	// The selector takes no cell of its own: the next character follows on.
+	if got := g.cells[0][2].r; got != ' ' {
+		t.Errorf("cell 2 = %q, want the space after the emoji", got)
+	}
+	if got := g.cells[0][3].r; got != 'b' {
+		t.Errorf("cell 3 = %q, want b", got)
+	}
+}
+
+func TestGridZeroWidthRuneFollowsAWideBase(t *testing.T) {
+	// A wide character occupies two cells; its mark goes on the base, not on
+	// the trailer cell.
+	g := newGrid(10, 1)
+	g.feed([]byte("⚡️x")) // ⚡ is wide
+	if got := g.cells[0][0]; got.r != '⚡' || got.mark != "️" {
+		t.Errorf("base = %q + mark %q, want ⚡ + U+FE0F", got.r, got.mark)
+	}
+	if got := g.cells[0][1]; got.r != 0 || got.mark != "" {
+		t.Errorf("trailer = %q + mark %q, want the empty trailer", got.r, got.mark)
+	}
+}
+
+func TestGridZeroWidthRuneWithNoBaseIsDropped(t *testing.T) {
+	g := newGrid(4, 1)
+	g.feed([]byte("️a"))
+	if got := g.cells[0][0]; got.r != 'a' || got.mark != "" {
+		t.Errorf("cell 0 = %q + mark %q, want a with no mark", got.r, got.mark)
+	}
+}
+
+func TestGridMarksAreBoundedAndClearedByOverwrite(t *testing.T) {
+	g := newGrid(4, 1)
+	g.feed([]byte("e" + "́́́́́́́́́́"))
+	if n := len([]rune(g.cells[0][0].mark)); n > maxMarks {
+		t.Errorf("mark holds %d runes, want at most %d", n, maxMarks)
+	}
+	g.feed([]byte("\rz"))
+	if got := g.cells[0][0]; got.r != 'z' || got.mark != "" {
+		t.Errorf("overwritten cell = %q + mark %q, want z with no mark", got.r, got.mark)
+	}
+}
+
+// A marked character is drawn twice: with the row, as its bare base, and
+// again after the row, at its own position, with its marks. Terminals do not
+// agree on how wide "♻" + U+FE0F is — one cell or two — so writing it inline
+// would shift everything after it on some of them, and a following cell
+// written afterwards would wipe the second half of a two-cell emoji. Drawn
+// last and re-anchored, it lands on its column either way, over the padding
+// cell the pickers leave after it.
+func TestBlitDrawsMarkedCellsLastAtTheirOwnColumn(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := newGrid(6, 1)
+	g.feed([]byte("a♻️ bc"))
+	a := &app{tty: w, g: g, rowOff: 3, colOff: 5}
+	a.blit()
+	w.Close()
+	raw, _ := io.ReadAll(r)
+	out := string(raw)
+
+	// The row itself carries the base only, in order, with no selector.
+	rowEnd := strings.Index(out, "\x1b[0m")
+	if rowEnd < 0 {
+		t.Fatalf("no row terminator in %q", out)
+	}
+	row := out[:rowEnd]
+	if strings.Contains(row, "️") {
+		t.Errorf("the row pass wrote the selector inline: %q", row)
+	}
+	if !strings.Contains(stripSGR(row), "a♻ bc") {
+		t.Errorf("row pass = %q, want the bare characters in order", stripSGR(row))
+	}
+	// Then the marked cell again, at row 3, column 5+1.
+	rest := out[rowEnd:]
+	at := strings.Index(rest, "\x1b[3;6H")
+	if at < 0 {
+		t.Fatalf("no re-anchor to the marked cell's column in %q", rest)
+	}
+	if !strings.Contains(stripSGR(rest[at:]), "♻️") {
+		t.Errorf("after the re-anchor: %q, want ♻ + U+FE0F", rest[at:])
+	}
+}
+
+func TestBlitWritesAnUnmarkedRowOnce(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := newGrid(3, 1)
+	g.feed([]byte("abc"))
+	a := &app{tty: w, g: g, rowOff: 1, colOff: 1}
+	a.blit()
+	w.Close()
+	raw, _ := io.ReadAll(r)
+	if n := strings.Count(stripSGR(string(raw)), "a"); n != 1 {
+		t.Errorf("an unmarked row was written %d times", n)
+	}
+}
+
+// stripSGR removes colour sequences ("ESC [ … m"), leaving text and moves.
+func stripSGR(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == 0x1b && i+1 < len(s) && s[i+1] == '[' {
+			j := i + 2
+			for j < len(s) && (s[j] < 0x40 || s[j] > 0x7e) {
+				j++
+			}
+			if j < len(s) && s[j] == 'm' {
+				i = j
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
