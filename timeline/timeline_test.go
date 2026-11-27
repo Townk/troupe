@@ -32,11 +32,13 @@ func TestReadLadder(t *testing.T) {
 	dir := t.TempDir()
 	// The ladder format the scrub session writes: <name>\t<epoch> lines;
 	// malformed lines (no tab, non-numeric epoch) are skipped.
-	os.WriteFile(filepath.Join(dir, "ladder"), []byte(
+	if err := os.WriteFile(filepath.Join(dir, "ladder"), []byte(
 		"hourly-3\t1755300000\n"+
 			"malformed-line\n"+
 			"daily-1\tnot-a-number\n"+
-			"weekly-2\t1755200000\n"), 0o644)
+			"weekly-2\t1755200000\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	rungs := readLadder(dir)
 	if len(rungs) != 2 {
 		t.Fatalf("rungs = %d, want 2 (malformed lines skipped)", len(rungs))
@@ -52,7 +54,9 @@ func TestReadLadder(t *testing.T) {
 func TestReadTrim(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "anchor")
-	os.WriteFile(p, []byte("  2026-08-17T10:00:00Z \n"), 0o644)
+	if err := os.WriteFile(p, []byte("  2026-08-17T10:00:00Z \n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if got := readTrim(p); got != "2026-08-17T10:00:00Z" {
 		t.Errorf("readTrim = %q", got)
 	}

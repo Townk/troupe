@@ -123,7 +123,7 @@ func (u *ui) sepLine() string {
 
 func (u *ui) frame() string {
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf(" %s\U0010F1DA Snapshots%s\x1b[K\r\n", u.titleFG, reset))
+	fmt.Fprintf(&b, " %s\U0010F1DA Snapshots%s\x1b[K\r\n", u.titleFG, reset)
 	b.WriteString(u.sepLine())
 
 	bg := u.inactiveBG
@@ -223,9 +223,9 @@ func (u *ui) frame() string {
 	// honest here too even though this pane also takes plain j/k).
 	k, h := u.keyFG, u.hintFG
 	b.WriteString(u.sepLine())
-	b.WriteString(fmt.Sprintf(" %s\U000F0636 K%s%s newer %s%s· %s%s\U000F0636 J%s%s older%s\x1b[K\r\n   %sQ%s%s quit  %s%s· %s%s\U000F0636 A%s%s apply%s",
+	fmt.Fprintf(&b, " %s\U000F0636 K%s%s newer %s%s· %s%s\U000F0636 J%s%s older%s\x1b[K\r\n   %sQ%s%s quit  %s%s· %s%s\U000F0636 A%s%s apply%s",
 		k, reset, h, reset, h, reset, k, reset, h, reset,
-		k, reset, h, reset, h, reset, k, reset, h, reset))
+		k, reset, h, reset, h, reset, k, reset, h, reset)
 	return b.String()
 }
 
@@ -285,7 +285,7 @@ func Run(args []string) int {
 
 	old, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err == nil {
-		defer term.Restore(int(os.Stdin.Fd()), old)
+		defer func() { _ = term.Restore(int(os.Stdin.Fd()), old) }()
 	}
 	fmt.Print("\x1b[?1049h\x1b[2J\x1b[H\x1b[?25l")
 	defer fmt.Print("\x1b[?25h\x1b[?1049l")

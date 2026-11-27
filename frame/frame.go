@@ -363,9 +363,10 @@ func (g *grid) feed(data []byte) {
 			i++
 		case stOSC:
 			// skip until BEL or ST (ESC \)
-			if b == 0x07 {
+			switch b {
+			case 0x07:
 				g.state = stGround
-			} else if b == 0x1b {
+			case 0x1b:
 				// peek for backslash
 				if i+1 < len(buf) && buf[i+1] == '\\' {
 					i++
@@ -379,9 +380,7 @@ func (g *grid) feed(data []byte) {
 
 func (g *grid) csiParams() []int {
 	s := string(g.params)
-	if strings.HasPrefix(s, "?") {
-		s = s[1:]
-	}
+	s = strings.TrimPrefix(s, "?")
 	if s == "" {
 		return nil
 	}
@@ -723,10 +722,12 @@ func Run(args []string) int {
 		fmt.Fprintln(os.Stderr, "troupe frame: cannot set raw mode:", err)
 		return 2
 	}
-	a.tty.WriteString("\x1b[?7l") // disable autowrap so full-width rows / the bottom-right corner don't scroll
+	// Writes to the terminal are best effort throughout: there is nowhere to
+	// report a failed one, and the next frame repaints.
+	_, _ = a.tty.WriteString("\x1b[?7l") // disable autowrap so full-width rows / the bottom-right corner don't scroll
 	restore := func() {
-		a.tty.WriteString("\x1b[?7h\x1b[?25h\x1b[0m") // autowrap on, show cursor, reset SGR
-		term.Restore(int(tty.Fd()), oldState)
+		_, _ = a.tty.WriteString("\x1b[?7h\x1b[?25h\x1b[0m") // autowrap on, show cursor, reset SGR
+		_ = term.Restore(int(tty.Fd()), oldState)
 	}
 
 	code, err := a.run()
@@ -838,11 +839,11 @@ func (a *app) run() (int, error) {
 	var selBuf, errBuf bytes.Buffer
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() { defer wg.Done(); io.Copy(&selBuf, selR) }()
-	go func() { defer wg.Done(); io.Copy(&errBuf, errR) }()
+	go func() { defer wg.Done(); _, _ = io.Copy(&selBuf, selR) }()
+	go func() { defer wg.Done(); _, _ = io.Copy(&errBuf, errR) }()
 
 	// Forward keystrokes: real tty → child pty (daemon; dies with the process).
-	go io.Copy(ptmx, a.tty)
+	go func() { _, _ = io.Copy(ptmx, a.tty) }()
 
 	// Resize: redraw chrome + resize the sub-pty on SIGWINCH.
 	winch := make(chan os.Signal, 1)
@@ -902,7 +903,7 @@ func (a *app) run() (int, error) {
 		}
 	}
 
-	cmd.Wait()
+	_ = cmd.Wait() // the exit code is read from ProcessState below
 	wg.Wait()
 	os.Stdout.Write(selBuf.Bytes())
 
@@ -933,7 +934,7 @@ func (a *app) drawChrome() {
 		b.WriteString("\x1b[" + bg + "m\x1b[2K")
 		b.WriteString("\x1b[" + bg + ";" + a.effTitleColor().fgSGR() + "m " + a.cfg.title)
 		b.WriteString("\x1b[0m\x1b[?2026l")
-		a.tty.WriteString(b.String())
+		_, _ = a.tty.WriteString(b.String())
 		return
 	}
 	b.WriteString("\x1b[?2026h")
@@ -976,7 +977,7 @@ func (a *app) drawChrome() {
 	}
 
 	b.WriteString("\x1b[0m\x1b[?2026l")
-	a.tty.WriteString(b.String())
+	_, _ = a.tty.WriteString(b.String())
 }
 
 // treeDivider locates the child's tree/diff divider: a column (scanned
@@ -1100,7 +1101,7 @@ func (a *app) blit() {
 		b.WriteString("\x1b[?25h")
 	}
 	b.WriteString("\x1b[?2026l")
-	a.tty.WriteString(b.String())
+	_, _ = a.tty.WriteString(b.String())
 }
 
 func moveTo(b *strings.Builder, row, col int) {

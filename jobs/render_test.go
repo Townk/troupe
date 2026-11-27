@@ -1145,7 +1145,7 @@ func TestRenderRightCapSurvivesOverflowAndClamp(t *testing.T) {
 							filled = int(math.Round(pct / 100 * float64(c.barW)))
 						}
 						noFill := pct <= 0 || filled == 0
-						wantRight := pct < 100 && !(noFill && c.barW == 1)
+						wantRight := pct < 100 && (!noFill || c.barW != 1)
 						if hasRight != wantRight {
 							t.Errorf("job idx=%d pct=%v (window row %d, barW=%d): right cap present=%v, want %v\n row: %q",
 								i, pct, row, c.barW, hasRight, wantRight, barRows[row])
