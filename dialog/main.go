@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/mattn/go-runewidth"
+
+	"github.com/Townk/troupe/internal/resizehook"
 )
 
 // measureHeight returns the number of lines in view (splitting on "\n").
@@ -138,28 +140,32 @@ func MainWithArgs(args []string) int {
 		return 0
 	}
 
+	// TROUPE_RESIZE_CMD (the jobs --follow live re-fit contract): read once at
+	// startup; unset/empty leaves every widget unwrapped.
+	resizeCmd := os.Getenv(resizehook.Env)
+
 	switch typ {
 	case "confirm":
 		if prompt == "" {
 			prompt = strings.Join(fs.Args(), " ") // positional fallback for backward compat
 		}
-		runConfirm(*theme, variant, title, prompt, affirmative, negative, defaultSide == "negative", padding, inset, outFile)
+		runConfirm(*theme, variant, title, prompt, affirmative, negative, defaultSide == "negative", padding, inset, outFile, resizeCmd)
 	case "line":
 		if outFifo != "" && inFifo != "" {
-			runInputWithFifo(*theme, variant, title, prompt, value, placeholder, 1, padding, inset, true, icon, outFifo, inFifo, historyPath)
+			runInputWithFifo(*theme, variant, title, prompt, value, placeholder, 1, padding, inset, true, icon, outFifo, inFifo, historyPath, resizeCmd)
 		} else {
-			runInput(*theme, variant, title, prompt, value, placeholder, 1, padding, inset, true, icon, outFile, historyPath, false)
+			runInput(*theme, variant, title, prompt, value, placeholder, 1, padding, inset, true, icon, outFile, historyPath, false, resizeCmd)
 		}
 	case "text", "free":
 		if outFifo != "" && inFifo != "" {
-			runInputWithFifo(*theme, variant, title, prompt, value, "", height, padding, inset, false, icon, outFifo, inFifo, historyPath)
+			runInputWithFifo(*theme, variant, title, prompt, value, "", height, padding, inset, false, icon, outFifo, inFifo, historyPath, resizeCmd)
 		} else {
-			runInput(*theme, variant, title, prompt, value, "", height, padding, inset, false, icon, outFile, historyPath, thinking)
+			runInput(*theme, variant, title, prompt, value, "", height, padding, inset, false, icon, outFile, historyPath, thinking, resizeCmd)
 		}
 	case "choose":
-		runChoose(*theme, variant, title, prompt, fs.Args(), multi, other, padding, inset, outFile)
+		runChoose(*theme, variant, title, prompt, fs.Args(), multi, other, padding, inset, outFile, resizeCmd)
 	case "form":
-		runForm(*theme, title, spec, padding, inset)
+		runForm(*theme, title, spec, padding, inset, resizeCmd)
 	default:
 		fmt.Fprintf(os.Stderr, "ai-playbook input: unknown --type %q\n", typ)
 		return 2

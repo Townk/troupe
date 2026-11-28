@@ -20,16 +20,17 @@ func runTextCmd(args []string) int {
 	}
 
 	o := dialog.TextOptions{
-		Theme:   *c.theme,
-		Variant: "default",
-		Title:   c.title,
-		Prompt:  firstArg(pos),
-		Value:   value,
-		Icon:    icon,
-		Height:  height,
-		Padding: c.padding,
-		Inset:   c.inset,
-		Width:   c.width,
+		Theme:     *c.theme,
+		Variant:   "default",
+		Title:     c.title,
+		Prompt:    firstArg(pos),
+		Value:     value,
+		Icon:      icon,
+		Height:    height,
+		Padding:   c.padding,
+		Inset:     c.inset,
+		Width:     c.width,
+		ResizeCmd: c.resizeCmd,
 	}
 
 	if c.measure {

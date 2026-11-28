@@ -212,6 +212,13 @@ frame inter\-section blank rows
 .TP
 \fB\-\-measure\fR
 print the rendered height and exit (no TUI)
+.PP
+Live re\-fit: when TROUPE_RESIZE_CMD is set (read once at startup), the dialog
+widgets run it via 'sh \-c' whenever their full\-frame height settles on a value
+other than the one last reported (initially the height \-\-measure prints), with
+%h/%w replaced by the new frame height and width — e.g. a form moving between
+fields of different heights. It never blocks the UI, its failures are ignored,
+and it never fires after submit/cancel. Same contract as jobs \-\-follow.
 .SH THEMING
 .PP
 Every \-\-theme\-* flag has a TROUPE_<FLAG> environment fallback, so a script

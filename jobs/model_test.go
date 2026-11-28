@@ -769,34 +769,6 @@ func TestModelOneShotIgnoresResizeCmd(t *testing.T) {
 	}
 }
 
-// TestRunResizeHookCmdSubstitutesAndRuns: the real (non-stubbed) hook
-// builder substitutes %h/%w and runs the result via sh -c — a fake command
-// records the substituted values to a temp file.
-func TestRunResizeHookCmdSubstitutesAndRuns(t *testing.T) {
-	recFile := filepath.Join(t.TempDir(), "calls.txt")
-	template := "echo %h %w >> " + recFile
-	cmd := runResizeHookCmd(template, 17, 57)
-	if msg := cmd(); msg != (resizeHookRanMsg{}) {
-		t.Errorf("cmd() = %#v, want resizeHookRanMsg{}", msg)
-	}
-	got, err := os.ReadFile(recFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != "17 57\n" {
-		t.Errorf("recorded %q, want %q", got, "17 57\n")
-	}
-}
-
-// TestRunResizeHookCmdIgnoresFailure: a failing command must not panic or
-// surface an error — hook failures are ignored by contract.
-func TestRunResizeHookCmdIgnoresFailure(t *testing.T) {
-	cmd := runResizeHookCmd("exit 1", 10, 20)
-	if msg := cmd(); msg != (resizeHookRanMsg{}) {
-		t.Errorf("cmd() = %#v, want resizeHookRanMsg{} even on failure", msg)
-	}
-}
-
 func splitLinesForTest(s string) []string {
 	var lines []string
 	start := 0
@@ -837,7 +809,7 @@ func TestModelViewAltScreenModeWiring(t *testing.T) {
 // regression (defect 2's second half): between a content change (here, a
 // new job appearing) and the ResizeCmd hook actually landing (two-tick
 // debounce), the model's underlying render legitimately grows taller — but
-// the DISPLAYED content (View().Content) must never exceed m.hookHeight,
+// the DISPLAYED content (View().Content) must never exceed m.hook.Last,
 // the one height value the model actually knows it last told (or was
 // constructed against). The model's own height() (used for the hook's
 // height-change detection) must stay unclamped throughout, or the debounce
@@ -847,9 +819,9 @@ func TestModelFollowTransientFrameClampedToKnownHeight(t *testing.T) {
 	writeJobDir(t, root, "a", `{"title":"a"}`, "1 0 working", false)
 	o := Options{Theme: dialog.DefaultTheme(), StateRoot: root, Resolver: testResolver(), Width: 50, Follow: true, ResizeCmd: "irrelevant %h %w"}
 	m := newModel(o)
-	baseline := m.hookHeight
+	baseline := m.hook.Last
 	if rows := strings.Count(m.View().Content, "\n") + 1; rows != baseline {
-		t.Fatalf("initial displayed rows = %d, want %d (== hookHeight, unclamped)", rows, baseline)
+		t.Fatalf("initial displayed rows = %d, want %d (== hook.Last, unclamped)", rows, baseline)
 	}
 
 	// A second job grows the frame by 3 rows (one entry) — a genuine,
@@ -861,14 +833,14 @@ func TestModelFollowTransientFrameClampedToKnownHeight(t *testing.T) {
 	}
 
 	// First divergent poll (debounced: the hook has not fired yet, so
-	// hookHeight is still the OLD baseline) — the underlying render already
+	// hook.Last is still the OLD baseline) — the underlying render already
 	// reflects the new, taller content (so the hook's next tick can detect
 	// and confirm the divergence), but the DISPLAYED frame must stay
 	// clamped to the old, still-current pane height.
 	m2, _ := m.Update(pollTickMsg{})
 	m = m2.(model)
-	if m.hookHeight != baseline {
-		t.Fatalf("hookHeight moved before the hook fired: got %d, want unchanged %d", m.hookHeight, baseline)
+	if m.hook.Last != baseline {
+		t.Fatalf("hook.Last moved before the hook fired: got %d, want unchanged %d", m.hook.Last, baseline)
 	}
 	if gotUnclamped := strings.Count(m.render(), "\n") + 1; gotUnclamped != taller {
 		t.Fatalf("m.render() (unclamped, feeds the hook debounce) = %d rows, want %d", gotUnclamped, taller)
@@ -878,13 +850,13 @@ func TestModelFollowTransientFrameClampedToKnownHeight(t *testing.T) {
 			gotDisplayed, baseline, taller)
 	}
 
-	// Second (confirming) poll: the hook fires, hookHeight moves to the new
+	// Second (confirming) poll: the hook fires, hook.Last moves to the new
 	// height, and the displayed content is now allowed to render at its
 	// full, un-clamped height.
 	m2, _ = m.Update(pollTickMsg{})
 	m = m2.(model)
-	if m.hookHeight != taller {
-		t.Fatalf("hookHeight after the confirming poll = %d, want %d", m.hookHeight, taller)
+	if m.hook.Last != taller {
+		t.Fatalf("hook.Last after the confirming poll = %d, want %d", m.hook.Last, taller)
 	}
 	if gotDisplayed := strings.Count(m.View().Content, "\n") + 1; gotDisplayed != taller {
 		t.Errorf("after the hook catches up, View().Content = %d rows, want the full %d (no longer clamped)", gotDisplayed, taller)

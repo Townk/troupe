@@ -5,6 +5,24 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.5] - 2026-11-28
+
+### Added
+
+- Dialogs honour `TROUPE_RESIZE_CMD`, the live re-fit hook `troupe jobs
+  --follow` already speaks: `troupe form|text|line|choose|confirm` and
+  `troupe input --type …` read it once at startup and run it via `sh -c`
+  (`%h`/`%w` = the new full-frame height and width) whenever the frame
+  height settles on a value other than the one last reported — starting
+  from the height `--measure` prints. A form whose first field is shorter
+  than its tallest re-fits at startup, and again on every focus change
+  between fields of different heights, so the host float no longer
+  leaves blank rows under the box. The hook never blocks the UI, its
+  failures are ignored, and it never fires after submit/cancel; unset or
+  empty means no change at all. The `%h`/`%w` substitution and the
+  two-observation debounce are now one shared implementation for jobs
+  and the dialogs.
+
 ## [0.2.4] - 2026-11-27
 
 ### Changed

@@ -110,6 +110,25 @@ func Man() string {
 	for _, f := range CrossCuttingFlags() {
 		renderFlagTP(&b, f)
 	}
+	b.WriteString(".PP\n")
+	b.WriteString(EscapeLine(
+		"Live re-fit: when TROUPE_RESIZE_CMD is set (read once at startup), the dialog",
+	) + "\n")
+	b.WriteString(EscapeLine(
+		"widgets run it via 'sh -c' whenever their full-frame height settles on a value",
+	) + "\n")
+	b.WriteString(EscapeLine(
+		"other than the one last reported (initially the height --measure prints), with",
+	) + "\n")
+	b.WriteString(EscapeLine(
+		"%h/%w replaced by the new frame height and width — e.g. a form moving between",
+	) + "\n")
+	b.WriteString(EscapeLine(
+		"fields of different heights. It never blocks the UI, its failures are ignored,",
+	) + "\n")
+	b.WriteString(EscapeLine(
+		"and it never fires after submit/cancel. Same contract as jobs --follow.",
+	) + "\n")
 
 	b.WriteString(".SH THEMING\n")
 	b.WriteString(".PP\n")

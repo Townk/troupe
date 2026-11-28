@@ -7,7 +7,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/colorprofile"
 
 	"github.com/Townk/troupe/theme"
 )
@@ -330,7 +329,7 @@ func (m formModel) View() tea.View {
 
 // runForm reads the spec (from a file path or stdin), parses it, and runs the
 // interactive form TUI. On submit it prints the US/RS answer protocol to stdout.
-func runForm(theme Theme, title, spec string, padding, inset int) {
+func runForm(theme Theme, title, spec string, padding, inset int, resizeCmd string) {
 	var raw string
 	if spec != "" {
 		data, err := os.ReadFile(spec)
@@ -354,11 +353,7 @@ func runForm(theme Theme, title, spec string, padding, inset int) {
 		os.Exit(1)
 	}
 
-	fm, err := tea.NewProgram(
-		newFormModel(theme, title, parsed, padding, inset),
-		tea.WithOutput(os.Stderr),
-		tea.WithColorProfile(colorprofile.TrueColor),
-	).Run()
+	fm, err := runProgram(newFormModel(theme, title, parsed, padding, inset), resizeCmd)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ai-playbook input: error: %v\n", err)
 		os.Exit(1)

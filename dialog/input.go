@@ -17,7 +17,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/colorprofile"
 	"github.com/clipperhouse/displaywidth"
 
 	"github.com/Townk/troupe/theme"
@@ -484,16 +483,12 @@ func writeClosedFile(outFile string) {
 	_ = os.WriteFile(outFile+ClosedSuffix, nil, 0o600)
 }
 
-func runInput(theme Theme, variant, title, prompt, value, placeholder string, height, padding, inset int, singleLine bool, icon, outFile, historyPath string, thinkingEnabled bool) {
+func runInput(theme Theme, variant, title, prompt, value, placeholder string, height, padding, inset int, singleLine bool, icon, outFile, historyPath string, thinkingEnabled bool, resizeCmd string) {
 	m := newInputModel(theme, variant, title, prompt, value, placeholder, height, padding, inset, singleLine, icon)
 	m.thinkingEnabled = thinkingEnabled
 	m.outFile = outFile
 	applyHistory(&m, historyPath)
-	fm, err := tea.NewProgram(
-		m,
-		tea.WithOutput(os.Stderr),
-		tea.WithColorProfile(colorprofile.TrueColor),
-	).Run()
+	fm, err := runProgram(m, resizeCmd)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ai-playbook input: error: %v\n", err)
 		os.Exit(1)
@@ -603,8 +598,10 @@ func (r rootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	if inputM.quitting {
-		// Write cancel record to out-fifo and quit.
+		// Write cancel record to out-fifo and quit. Keep the quitting model
+		// (its render is unchanged) so the resize hook sees the dialog done.
 		writeOutFifo(r.outFifo, encodeRecord("cancel"))
+		r.current = inputM
 		return r, tea.Quit
 	}
 
@@ -616,15 +613,11 @@ func (r rootModel) View() tea.View {
 	return r.current.View()
 }
 
-func runInputWithFifo(theme Theme, variant, title, prompt, value, placeholder string, height, padding, inset int, singleLine bool, icon, outFifo, inFifo, historyPath string) {
+func runInputWithFifo(theme Theme, variant, title, prompt, value, placeholder string, height, padding, inset int, singleLine bool, icon, outFifo, inFifo, historyPath, resizeCmd string) {
 	inner := newInputModel(theme, variant, title, prompt, value, placeholder, height, padding, inset, singleLine, icon)
 	applyHistory(&inner, historyPath)
 	root := newRootModel(inner, outFifo, inFifo, historyPath)
-	_, err := tea.NewProgram(
-		root,
-		tea.WithOutput(os.Stderr),
-		tea.WithColorProfile(colorprofile.TrueColor),
-	).Run()
+	_, err := runProgram(root, resizeCmd)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ai-playbook input: error: %v\n", err)
 		os.Exit(1)

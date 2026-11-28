@@ -35,16 +35,20 @@ func NarrowRuneWidth() {
 // second front-end can seed env-fallback flag defaults from the same source.
 func DefaultTheme() Theme { return defaultTheme() }
 
-// runProgram runs a tea model with the same options the internal run* helpers
-// use (render to stderr, TrueColor) and returns the final model. The error is
-// bubbletea's — notably a TTY-open failure when neither stdin nor /dev/tty is a
-// terminal, which the caller maps to the no-TTY exit code.
-func runProgram(m tea.Model) (tea.Model, error) {
-	return tea.NewProgram(
-		m,
+// runProgram runs a tea model the way every dialog runs (render to stderr,
+// TrueColor) and returns the final model. resizeCmd is the TROUPE_RESIZE_CMD
+// hook template (see resize_hook.go): non-empty wraps m so confirmed frame
+// height changes are reported to the host; the wrapper is stripped from the
+// returned model, so callers type-assert their own model either way. The
+// error is bubbletea's — notably a TTY-open failure when neither stdin nor
+// /dev/tty is a terminal, which the caller maps to the no-TTY exit code.
+func runProgram(m tea.Model, resizeCmd string) (tea.Model, error) {
+	fm, err := tea.NewProgram(
+		withResizeHook(m, resizeCmd),
 		tea.WithOutput(os.Stderr),
 		tea.WithColorProfile(colorprofile.TrueColor),
 	).Run()
+	return unwrapResizeHook(fm), err
 }
 
 // --- confirm -----------------------------------------------------------------
@@ -62,6 +66,9 @@ type ConfirmOptions struct {
 	Padding         int
 	Inset           int
 	Width           int
+	// ResizeCmd is the TROUPE_RESIZE_CMD live re-fit hook template (%h/%w);
+	// empty: no hook. See resize_hook.go.
+	ResizeCmd string
 }
 
 // ConfirmResult is a confirm outcome: Cancelled (ESC/Ctrl-C) or an answer of
@@ -74,7 +81,7 @@ type ConfirmResult struct {
 // RunConfirm runs the confirm dialog and returns its outcome. It never exits the
 // process or writes to stdout.
 func RunConfirm(o ConfirmOptions) (ConfirmResult, error) {
-	fm, err := runProgram(newConfirmModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Affirmative, o.Negative, o.DefaultNegative, o.Padding, o.Inset))
+	fm, err := runProgram(newConfirmModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Affirmative, o.Negative, o.DefaultNegative, o.Padding, o.Inset), o.ResizeCmd)
 	if err != nil {
 		return ConfirmResult{}, err
 	}
@@ -107,6 +114,9 @@ type LineOptions struct {
 	Padding     int
 	Inset       int
 	Width       int
+	// ResizeCmd is the TROUPE_RESIZE_CMD live re-fit hook template (%h/%w);
+	// empty: no hook. See resize_hook.go.
+	ResizeCmd string
 }
 
 // TextOptions configures a multi-line editor dialog. Height is the viewport rows.
@@ -121,6 +131,9 @@ type TextOptions struct {
 	Padding int
 	Inset   int
 	Width   int
+	// ResizeCmd is the TROUPE_RESIZE_CMD live re-fit hook template (%h/%w);
+	// empty: no hook. See resize_hook.go.
+	ResizeCmd string
 }
 
 // ValueResult is a line/text/choose outcome: Cancelled or a submitted Value.
@@ -132,17 +145,17 @@ type ValueResult struct {
 // RunLine runs the one-line input dialog and returns its outcome.
 func RunLine(o LineOptions) (ValueResult, error) {
 	m := newInputModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Value, o.Placeholder, 1, o.Padding, o.Inset, true, o.Icon)
-	return runValueModel(m)
+	return runValueModel(m, o.ResizeCmd)
 }
 
 // RunText runs the multi-line editor dialog and returns its outcome.
 func RunText(o TextOptions) (ValueResult, error) {
 	m := newInputModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Value, "", o.Height, o.Padding, o.Inset, false, o.Icon)
-	return runValueModel(m)
+	return runValueModel(m, o.ResizeCmd)
 }
 
-func runValueModel(m model) (ValueResult, error) {
-	fm, err := runProgram(m)
+func runValueModel(m model, resizeCmd string) (ValueResult, error) {
+	fm, err := runProgram(m, resizeCmd)
 	if err != nil {
 		return ValueResult{}, err
 	}
@@ -186,12 +199,15 @@ type ChooseOptions struct {
 	Padding int
 	Inset   int
 	Width   int
+	// ResizeCmd is the TROUPE_RESIZE_CMD live re-fit hook template (%h/%w);
+	// empty: no hook. See resize_hook.go.
+	ResizeCmd string
 }
 
 // RunChoose runs the selection dialog and returns its outcome. For a multi
 // selection Value is newline-joined (one selection per line).
 func RunChoose(o ChooseOptions) (ValueResult, error) {
-	fm, err := runProgram(newChooseModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Options, o.Multi, o.Other, o.Padding, o.Inset))
+	fm, err := runProgram(newChooseModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Options, o.Multi, o.Other, o.Padding, o.Inset), o.ResizeCmd)
 	if err != nil {
 		return ValueResult{}, err
 	}
@@ -244,6 +260,9 @@ type FormOptions struct {
 	Padding int
 	Inset   int
 	Width   int
+	// ResizeCmd is the TROUPE_RESIZE_CMD live re-fit hook template (%h/%w);
+	// empty: no hook. See resize_hook.go.
+	ResizeCmd string
 }
 
 // FormPair is one submitted key/value of a form, in field order.
@@ -313,7 +332,7 @@ func buildFieldFromSpec(t Theme, fs FormFieldSpec) field {
 // RunForm runs the multi-field form and returns its outcome. It never exits the
 // process or writes to stdout.
 func RunForm(o FormOptions) (FormResult, error) {
-	fm, err := runProgram(buildFormModelFromSpecs(o))
+	fm, err := runProgram(buildFormModelFromSpecs(o), o.ResizeCmd)
 	if err != nil {
 		return FormResult{}, err
 	}

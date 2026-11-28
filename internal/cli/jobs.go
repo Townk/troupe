@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/Townk/troupe/dialog"
+	"github.com/Townk/troupe/internal/resizehook"
 	"github.com/Townk/troupe/jobs"
 )
 
@@ -19,7 +20,7 @@ const jobsSymbolsDBEnv = "TROUPE_SYMBOLS_DB"
 // debounce-confirmed height change, to re-snug its floating pane live. Read
 // at startup, --follow only — one-shot keeps the resize wire instead, so
 // it's never even looked up there.
-const jobsResizeCmdEnv = "TROUPE_RESIZE_CMD"
+const jobsResizeCmdEnv = resizehook.Env
 
 // defaultJobsStateRoot mirrors the job-runner contract's own default
 // (chezmoi's home/dot_local/lib/job.zsh): shell `${XDG_STATE_HOME:-~/.local/state}/jobs`

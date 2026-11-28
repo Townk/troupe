@@ -27,16 +27,17 @@ func runChooseCmd(args []string) int {
 	}
 
 	o := dialog.ChooseOptions{
-		Theme:   *c.theme,
-		Variant: "default",
-		Title:   c.title,
-		Prompt:  prompt,
-		Options: items,
-		Multi:   multi,
-		Other:   other,
-		Padding: c.padding,
-		Inset:   c.inset,
-		Width:   c.width,
+		Theme:     *c.theme,
+		Variant:   "default",
+		Title:     c.title,
+		Prompt:    prompt,
+		Options:   items,
+		Multi:     multi,
+		Other:     other,
+		Padding:   c.padding,
+		Inset:     c.inset,
+		Width:     c.width,
+		ResizeCmd: c.resizeCmd,
 	}
 
 	if c.measure {

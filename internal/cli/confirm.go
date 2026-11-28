@@ -45,6 +45,7 @@ func runConfirmCmd(args []string) int {
 		Padding:         c.padding,
 		Inset:           c.inset,
 		Width:           c.width,
+		ResizeCmd:       c.resizeCmd,
 	}
 
 	if c.measure {

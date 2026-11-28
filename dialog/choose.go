@@ -4,9 +4,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-
-	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/colorprofile"
 )
 
 // newChooseModel builds the generic input model hosting a chooseField. Like
@@ -42,12 +39,8 @@ func chooseHint(t Theme, rows int, multi bool, bg string) string {
 	return strings.Join(segs, sep)
 }
 
-func runChoose(theme Theme, variant, title, prompt string, options []string, multi bool, other string, padding, inset int, outFile string) {
-	fm, err := tea.NewProgram(
-		newChooseModel(theme, variant, title, prompt, options, multi, other, padding, inset),
-		tea.WithOutput(os.Stderr),
-		tea.WithColorProfile(colorprofile.TrueColor),
-	).Run()
+func runChoose(theme Theme, variant, title, prompt string, options []string, multi bool, other string, padding, inset int, outFile string, resizeCmd string) {
+	fm, err := runProgram(newChooseModel(theme, variant, title, prompt, options, multi, other, padding, inset), resizeCmd)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ai-playbook input: error: %v\n", err)
 		os.Exit(1)

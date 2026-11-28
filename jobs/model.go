@@ -20,8 +20,6 @@ package jobs
 
 import (
 	"os"
-	"os/exec"
-	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +27,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 
 	"github.com/Townk/troupe/dialog"
+	"github.com/Townk/troupe/internal/resizehook"
 )
 
 // pollEvery is the state-dir poll cadence (spec §6: "~4 Hz"). A var so tests
@@ -124,14 +123,13 @@ type model struct {
 	outcome  Outcome
 	quitting bool
 
-	// heightDivergent is the resize debounce: set once the rendered height
-	// first differs from its baseline (opts.LaunchedHeight in one-shot
-	// mode, hookHeight in Follow mode — the two never coexist in one run,
-	// so one field serves both), cleared the moment a poll finds them equal
-	// again. Only a SECOND consecutive divergent poll fires (the resize
-	// outcome in one-shot; the ResizeCmd hook in Follow) — a lone divergent
-	// tick is treated as a mid-transition frame (e.g. a job's row count
-	// about to settle back), not a real content-height change.
+	// heightDivergent is the one-shot resize debounce: set once the
+	// rendered height first differs from opts.LaunchedHeight, cleared the
+	// moment a poll finds them equal again. Only a SECOND consecutive
+	// divergent poll fires the resize outcome — a lone divergent tick is
+	// treated as a mid-transition frame (e.g. a job's row count about to
+	// settle back), not a real content-height change. (Follow mode's
+	// ResizeCmd hook runs the same two-poll debounce through hook, below.)
 	heightDivergent bool
 
 	// frozen/frozenView implement the resize wire's exit-before-repaint
@@ -145,12 +143,13 @@ type model struct {
 	frozen     bool
 	frozenView string
 
-	// hookHeight is Follow mode's ResizeCmd debounce baseline (spec §6
-	// Follow): unlike LaunchedHeight (fixed — the caller relaunches after
-	// resize), Follow never relaunches, so this must move to the new height
-	// every time the hook fires, or every later poll would refire against a
-	// stale baseline. Seeded at construction to the initial render height.
-	hookHeight int
+	// hook is Follow mode's ResizeCmd debounce (spec §6 Follow), shared
+	// with the dialog widgets via internal/resizehook: unlike LaunchedHeight
+	// (fixed — the caller relaunches after resize), Follow never relaunches,
+	// so hook.Last moves to the new height every time the hook fires, or
+	// every later poll would refire against a stale baseline. Seeded at
+	// construction to the initial render height.
+	hook resizehook.Tracker
 
 	// barWidthRatchet is the shared bar width every entry in this frame
 	// renders with, once ratcheted (the user's bar-width contract point 3):
@@ -201,7 +200,7 @@ func newModel(o Options) model {
 		}
 	}
 	m.applyBarWidthRatchet()
-	m.hookHeight = m.height() // Follow's ResizeCmd baseline; harmless when unused
+	m.hook = resizehook.NewTracker(m.height()) // Follow's ResizeCmd baseline; harmless when unused
 	return m
 }
 
@@ -279,24 +278,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		// Follow mode's ResizeCmd hook (spec §6 Follow): same two-tick
-		// debounce, but against the self-updating hookHeight baseline
-		// instead of a fixed LaunchedHeight — Follow never relaunches, so
-		// the baseline must move to the new height once the hook fires, or
-		// every later poll would refire against a stale one. No freeze
-		// here: Follow keeps rendering live — the HOST pane resizes, not
-		// the content.
+		// debounce, but against the self-updating hook baseline instead of
+		// a fixed LaunchedHeight — Follow never relaunches, so the baseline
+		// moves to the new height once the hook fires. No freeze here:
+		// Follow keeps rendering live — the HOST pane resizes, not the
+		// content.
 		var hookCmd tea.Cmd
 		if m.opts.Follow && m.opts.ResizeCmd != "" {
-			if current := m.height(); current != m.hookHeight {
-				if m.heightDivergent {
-					hookCmd = runResizeHook(m.opts.ResizeCmd, current, m.opts.Width)
-					m.hookHeight = current
-					m.heightDivergent = false
-				} else {
-					m.heightDivergent = true
-				}
-			} else {
-				m.heightDivergent = false
+			if current := m.height(); m.hook.Observe(current) {
+				hookCmd = runResizeHook(m.opts.ResizeCmd, current, m.opts.Width)
 			}
 		}
 
@@ -372,7 +362,7 @@ func (m model) View() tea.View {
 		// hook actually landing. In that gap the bubbletea inline renderer
 		// would happily emit a frame taller than the pane, which scrolls
 		// the pane's own pty and leaves garbage smeared behind on tmux's
-		// floating-pane redraw. m.hookHeight is the model's own record of
+		// floating-pane redraw. m.hook.Last is the model's own record of
 		// what it last told (or, before any hook fires, was constructed
 		// against) the pane's height to be — the one height value it
 		// actually knows, as opposed to the terminal's real current size,
@@ -383,7 +373,7 @@ func (m model) View() tea.View {
 		// place) guarantees no follow-mode frame ever exceeds the last
 		// known pane height, even for the one tick between the change
 		// landing and the hook's resize catching up.
-		content = clampToKnownHeight(content, m.hookHeight)
+		content = clampToKnownHeight(content, m.hook.Last)
 	}
 	v := tea.NewView(content)
 	v.AltScreen = m.opts.Follow
@@ -395,7 +385,7 @@ func (m model) View() tea.View {
 // any excess from the bottom — Follow mode's transient-overflow guard
 // (defect 2): never emit more rows than the smaller of (content, the last
 // known pane height). maxRows<=0 (no known height yet — shouldn't happen
-// once a model is constructed, since hookHeight is seeded at construction)
+// once a model is constructed, since hook.Last is seeded at construction)
 // is treated as "no clamp", returning content unchanged rather than
 // producing an empty frame.
 func clampToKnownHeight(content string, maxRows int) string {
@@ -413,27 +403,10 @@ func clampToKnownHeight(content string, maxRows int) string {
 // command: a var so tests can substitute a recording stub (mirroring the
 // house's hasTTY/runWidget seam convention) and assert invocation
 // count/args directly, without spawning a real shell or unpacking the
-// tea.Batch the real Cmd rides in.
-var runResizeHook = runResizeHookCmd
-
-// resizeHookRanMsg is the (unhandled — Update's switch falls through to
-// `return m, nil` for it) tea.Msg runResizeHookCmd produces once the hook
-// process exits. It exists only so the Cmd func returns SOME Msg; nothing
-// observes its value.
-type resizeHookRanMsg struct{}
-
-// runResizeHookCmd substitutes %h (height) and %w (width) into template and
-// runs the result via `sh -c` (spec §6 Follow: TROUPE_RESIZE_CMD). Like
-// every tea.Cmd, the bubbletea runtime executes it in its own goroutine, so
-// this never blocks Update/View; failures are ignored by contract.
-func runResizeHookCmd(template string, height, width int) tea.Cmd {
-	return func() tea.Msg {
-		cmdStr := strings.ReplaceAll(template, "%h", strconv.Itoa(height))
-		cmdStr = strings.ReplaceAll(cmdStr, "%w", strconv.Itoa(width))
-		_ = exec.Command("sh", "-c", cmdStr).Run() // fire-and-forget; errors ignored
-		return resizeHookRanMsg{}
-	}
-}
+// tea.Batch the real Cmd rides in. The real builder (substitute %h/%w, run
+// via `sh -c`, ignore failures) lives in internal/resizehook, shared with
+// the dialog widgets.
+var runResizeHook = resizehook.Cmd
 
 // Run drives the dashboard as an interactive tea.Program and returns the
 // terminal outcome. It never touches stdout or exits the process — that

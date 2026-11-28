@@ -117,12 +117,13 @@ func runFormCmd(args []string) int {
 	}
 
 	o := dialog.FormOptions{
-		Theme:   *c.theme,
-		Title:   c.title,
-		Fields:  fields,
-		Padding: c.padding,
-		Inset:   c.inset,
-		Width:   c.width,
+		Theme:     *c.theme,
+		Title:     c.title,
+		Fields:    fields,
+		Padding:   c.padding,
+		Inset:     c.inset,
+		Width:     c.width,
+		ResizeCmd: c.resizeCmd,
 	}
 
 	if c.measure {

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Townk/troupe/dialog"
+	"github.com/Townk/troupe/internal/resizehook"
 )
 
 // capture redirects os.Stdout/os.Stderr around fn and returns its exit code plus
@@ -43,6 +44,9 @@ func stubWidget(t *testing.T, out widgetOutcome, err error) *widgetInvocation {
 	}
 	hasTTY = func() bool { return true }
 	t.Cleanup(func() { runWidget, hasTTY = origRun, origTTY })
+	// Hermetic against a host that exports the live re-fit hook (e.g. a test
+	// run from inside a resizable float): options mappings expect no hook.
+	t.Setenv(resizehook.Env, "")
 	return &got
 }
 
@@ -646,6 +650,35 @@ func TestShellQuote(t *testing.T) {
 	for in, want := range tests {
 		if got := shellQuote(in); got != want {
 			t.Errorf("shellQuote(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestDialogVerbsReadResizeCmdEnv: every dialog verb hands TROUPE_RESIZE_CMD
+// (read at startup) to its widget options; unset leaves it empty.
+func TestDialogVerbsReadResizeCmdEnv(t *testing.T) {
+	spec := `[{"type":"line","key":"a"},{"type":"text","key":"b"}]`
+	verbs := []struct {
+		name string
+		run  func(t *testing.T) int
+		get  func(inv widgetInvocation) string
+	}{
+		{"confirm", func(*testing.T) int { return Run([]string{"troupe", "confirm", "ok?"}) }, func(i widgetInvocation) string { return i.confirm.ResizeCmd }},
+		{"line", func(*testing.T) int { return Run([]string{"troupe", "line", "x"}) }, func(i widgetInvocation) string { return i.line.ResizeCmd }},
+		{"text", func(*testing.T) int { return Run([]string{"troupe", "text", "x"}) }, func(i widgetInvocation) string { return i.text.ResizeCmd }},
+		{"choose", func(*testing.T) int { return Run([]string{"troupe", "choose", "x", "a", "b"}) }, func(i widgetInvocation) string { return i.choose.ResizeCmd }},
+		{"form", func(t *testing.T) int { return runFormSpecFlag(t, spec) }, func(i widgetInvocation) string { return i.form.ResizeCmd }},
+	}
+	for _, v := range verbs {
+		for _, env := range []string{"", "rex layer resize -h %h -w %w"} {
+			t.Run(v.name+"/"+env, func(t *testing.T) {
+				got := stubWidget(t, widgetOutcome{confirm: "yes", value: "v"}, nil)
+				t.Setenv(resizehook.Env, env)
+				capture(func() int { return v.run(t) })
+				if g := v.get(*got); g != env {
+					t.Errorf("ResizeCmd = %q, want %q", g, env)
+				}
+			})
 		}
 	}
 }
