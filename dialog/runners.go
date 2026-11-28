@@ -37,8 +37,8 @@ func DefaultTheme() Theme { return defaultTheme() }
 
 // runProgram runs a tea model the way every dialog runs (render to stderr,
 // TrueColor) and returns the final model. resizeCmd is the TROUPE_RESIZE_CMD
-// hook template (see resize_hook.go): non-empty wraps m so confirmed frame
-// height changes are reported to the host; the wrapper is stripped from the
+// hook template (see resize_hook.go): non-empty wraps m so frame height
+// changes are reported to the host before they are drawn; the wrapper is stripped from the
 // returned model, so callers type-assert their own model either way. The
 // error is bubbletea's — notably a TTY-open failure when neither stdin nor
 // /dev/tty is a terminal, which the caller maps to the no-TTY exit code.

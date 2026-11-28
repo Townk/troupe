@@ -2,8 +2,10 @@
 // widget that can ask its host to re-fit it live (`troupe jobs --follow` and
 // the dialog widgets): an opaque shell command template whose %h/%w
 // placeholders are substituted with the new full-frame height and width and
-// run via `sh -c`, fire-and-forget, once a height change has been confirmed
-// by a two-observation debounce (Tracker).
+// run via `sh -c`. `jobs --follow` fires it and forgets once a height change
+// has been confirmed by a two-observation debounce (Tracker); the dialogs run
+// it synchronously (Run, off the UI goroutine) and hold their current frame
+// until it returns.
 package resizehook
 
 import (
@@ -29,13 +31,20 @@ func Expand(template string, height, width int) string {
 // through their Update switch.
 type RanMsg struct{}
 
-// Cmd returns a tea.Cmd that runs the expanded template via `sh -c`. Like
-// every tea.Cmd, the bubbletea runtime executes it in its own goroutine, so
-// it never blocks Update/View; its output and failures are discarded by
-// contract (nothing ever reaches the TTY).
+// Run runs the expanded template via `sh -c` and waits for it to exit. Its
+// output is discarded (nothing ever reaches the TTY); the error is the
+// process's, which callers are free to ignore — the dialogs only use it to
+// stop holding their frame early.
+func Run(template string, height, width int) error {
+	return exec.Command("sh", "-c", Expand(template, height, width)).Run()
+}
+
+// Cmd returns a tea.Cmd that runs the hook through Run. Like every tea.Cmd,
+// the bubbletea runtime executes it in its own goroutine, so it never blocks
+// Update/View; failures are discarded by contract.
 func Cmd(template string, height, width int) tea.Cmd {
 	return func() tea.Msg {
-		_ = exec.Command("sh", "-c", Expand(template, height, width)).Run() // fire-and-forget; errors ignored
+		_ = Run(template, height, width) // fire-and-forget; errors ignored
 		return RanMsg{}
 	}
 }

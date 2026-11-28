@@ -115,19 +115,28 @@ func Man() string {
 		"Live re-fit: when TROUPE_RESIZE_CMD is set (read once at startup), the dialog",
 	) + "\n")
 	b.WriteString(EscapeLine(
-		"widgets run it via 'sh -c' whenever their full-frame height settles on a value",
+		"widgets run it via 'sh -c' whenever an update changes their full-frame height",
 	) + "\n")
 	b.WriteString(EscapeLine(
-		"other than the one last reported (initially the height --measure prints), with",
+		"from the one last reported (initially the height --measure prints), with %h/%w",
 	) + "\n")
 	b.WriteString(EscapeLine(
-		"%h/%w replaced by the new frame height and width — e.g. a form moving between",
+		"replaced by the new frame height and width — e.g. a form moving between fields",
 	) + "\n")
 	b.WriteString(EscapeLine(
-		"fields of different heights. It never blocks the UI, its failures are ignored,",
+		"of different heights. The command should return once the host's resize has",
 	) + "\n")
 	b.WriteString(EscapeLine(
-		"and it never fires after submit/cancel. Same contract as jobs --follow.",
+		"settled: until it does (at most 3 s; a failure also ends the wait) the dialog",
+	) + "\n")
+	b.WriteString(EscapeLine(
+		"keeps drawing its previous frame, then shows the new state. Keys typed meanwhile",
+	) + "\n")
+	b.WriteString(EscapeLine(
+		"are applied, not lost. At startup nothing is drawn until the pane is sized and",
+	) + "\n")
+	b.WriteString(EscapeLine(
+		"any first re-fit returns. It never fires after submit/cancel.",
 	) + "\n")
 
 	b.WriteString(".SH THEMING\n")

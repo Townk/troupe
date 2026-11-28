@@ -5,6 +5,24 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.6] - 2026-11-28
+
+### Changed
+
+- Dialogs hold the current frame until `TROUPE_RESIZE_CMD` returns. When
+  an update would change a dialog's full-frame height (e.g. a form moving
+  from a short field to a taller one), troupe keeps drawing the previous
+  frame, runs the hook synchronously off the UI goroutine with the new
+  `%h`/`%w`, and only shows the new state once the hook returns, fails, or
+  3 s pass — so a host that animates the resize (and returns once it has
+  settled) never shows the new content clipped inside a still-resizing
+  pane. Keys typed during the hold are applied to the dialog, not queued
+  or lost; if they move the height again the hook re-fires before the
+  frame is released. At startup nothing is drawn until the pane is sized
+  and any first re-fit has returned. The dialogs no longer debounce these
+  discrete changes; `jobs --follow` keeps its fire-and-forget debounced
+  hook. Unset or empty `TROUPE_RESIZE_CMD` behaves exactly as before.
+
 ## [0.2.5] - 2026-11-28
 
 ### Added

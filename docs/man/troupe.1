@@ -214,11 +214,14 @@ frame inter\-section blank rows
 print the rendered height and exit (no TUI)
 .PP
 Live re\-fit: when TROUPE_RESIZE_CMD is set (read once at startup), the dialog
-widgets run it via 'sh \-c' whenever their full\-frame height settles on a value
-other than the one last reported (initially the height \-\-measure prints), with
-%h/%w replaced by the new frame height and width — e.g. a form moving between
-fields of different heights. It never blocks the UI, its failures are ignored,
-and it never fires after submit/cancel. Same contract as jobs \-\-follow.
+widgets run it via 'sh \-c' whenever an update changes their full\-frame height
+from the one last reported (initially the height \-\-measure prints), with %h/%w
+replaced by the new frame height and width — e.g. a form moving between fields
+of different heights. The command should return once the host's resize has
+settled: until it does (at most 3 s; a failure also ends the wait) the dialog
+keeps drawing its previous frame, then shows the new state. Keys typed meanwhile
+are applied, not lost. At startup nothing is drawn until the pane is sized and
+any first re\-fit returns. It never fires after submit/cancel.
 .SH THEMING
 .PP
 Every \-\-theme\-* flag has a TROUPE_<FLAG> environment fallback, so a script

@@ -13,10 +13,43 @@ import (
 // widgets. A dialog's frame height can change while it runs — a form's
 // fields each have their own height, and the host float is sized once from
 // --measure (the tallest field) — so a host that can resize its pane live
-// passes a hook template and the dialog reports every confirmed height
-// change through it. The hook is a transparent wrapper model: an empty
-// template (the default) never wraps anything, so behaviour without the env
-// var is byte-for-byte unchanged.
+// passes a hook template and the dialog reports every height change through
+// it. The hook is a transparent wrapper model: an empty template (the
+// default) never wraps anything, so behaviour without the env var is
+// byte-for-byte unchanged.
+//
+// Resize first, then draw. The host animates the resize, so drawing the new
+// state while the pane is still changing size shows it clipped or jumping.
+// Instead, when an update changes the full-frame height away from the one
+// last reported, the wrapper:
+//
+//  1. keeps returning the frame that was on screen before that update (the
+//     "held" frame) from View;
+//  2. runs the hook synchronously in a tea.Cmd (bubbletea's own goroutine,
+//     never the UI one) with %h = the new height — the host's command only
+//     returns once its resize has settled;
+//  3. releases the hold when the hook returns, fails, or resizeHoldTimeout
+//     elapses, whichever comes first, and View shows the current state.
+//
+// There is no debounce: state-driven changes (a focus move, a submitted
+// key) are discrete, so each one fires at once.
+//
+// Messages during a hold — keys included — are applied to the dialog model
+// as usual (nothing is queued, so nothing can be lost or reordered); only
+// the drawing is held. When the hook returns, the height is re-checked: if
+// those messages moved it again, the hook fires again with the newest height
+// while the SAME held frame stays up, so the user never sees a state drawn
+// in a pane of the wrong size. WindowSizeMsgs are applied normally too.
+//
+// Startup: until the first WindowSizeMsg the model renders at its built-in
+// width, not the pane's, so the wrapper draws nothing. On that message the
+// baseline is what --measure prints at the pane width; if the first frame
+// matches it is drawn straight away, otherwise the hook fires and the pane
+// stays blank until the fit returns — the first frame appears once, already
+// at its final size, instead of appearing and then jumping.
+//
+// Once the dialog is submitted or cancelled the hook never fires again and a
+// running hold is released.
 
 // resizeHookTarget is what a dialog model exposes so the wrapper can watch
 // its frame. All three are pure reads of the model's current state.
@@ -33,31 +66,35 @@ type resizeHookTarget interface {
 	hookDone() bool
 }
 
-// resizeDebounce is how long a first divergent observation waits for its
-// confirming one (resizehook.Tracker's two-observation debounce; jobs gets
-// its second observation from its own poll tick, dialogs schedule one). A
-// var so tests can shrink it.
-var resizeDebounce = 100 * time.Millisecond
+// resizeHoldTimeout bounds how long a hold waits for the hook: a hung or
+// slow host command must not freeze the dialog's drawing. A var so tests
+// can shrink it.
+var resizeHoldTimeout = 3 * time.Second
 
-// runDialogResizeHook is the seam the wrapper calls to build the hook
-// command; tests replace it with a recorder instead of spawning `sh -c`.
-var runDialogResizeHook = resizehook.Cmd
+// runDialogResizeHook is the seam the wrapper calls to run the hook (blocking
+// until it exits); tests replace it with a fake instead of spawning `sh -c`.
+var runDialogResizeHook = resizehook.Run
 
-// resizeDebounceMsg is the confirming observation's tick.
-type resizeDebounceMsg struct{}
+// resizeDoneMsg ends hold number seq: the hook returned (or failed), or the
+// hold timed out. A stale one (an earlier hold's late hook or timer) is
+// ignored.
+type resizeDoneMsg struct{ seq int }
 
-// resizeHookModel wraps a dialog model and fires the hook on every
-// debounce-confirmed change of its full-frame height. It only starts
-// observing once the first WindowSizeMsg has landed (until then the model
-// renders at its built-in width, not the pane's), seeding the baseline
-// from hookMeasure at that width — so a first frame that already matches
-// what --measure printed never fires, and one that differs (a form whose
-// first field is shorter than its tallest) fires once at startup.
+// resizeHookModel wraps a dialog model, runs the hook on every change of its
+// full-frame height and holds the previous frame until the hook returns (see
+// the file comment).
 type resizeHookModel struct {
-	inner   tea.Model
-	tmpl    string
-	tracker resizehook.Tracker
-	sized   bool
+	inner tea.Model
+	tmpl  string
+	// sized: the first WindowSizeMsg has landed (nothing is drawn before).
+	sized bool
+	// last is the height last reported to (or launched by) the host.
+	last int
+	// holding: a hook is in flight and View returns held.
+	holding bool
+	held    tea.View
+	// seq numbers holds so a stale resizeDoneMsg can't end a newer one.
+	seq int
 }
 
 // withResizeHook wraps m when tmpl is non-empty and m can report its frame;
@@ -84,39 +121,77 @@ func unwrapResizeHook(m tea.Model) tea.Model {
 func (r resizeHookModel) Init() tea.Cmd { return r.inner.Init() }
 
 func (r resizeHookModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch msg.(type) {
-	case resizeDebounceMsg:
-		return r, r.observe()
-	case resizehook.RanMsg:
-		return r, nil
+	if d, ok := msg.(resizeDoneMsg); ok {
+		if !r.holding || d.seq != r.seq {
+			return r, nil
+		}
+		// Re-check before showing: messages applied during the hold may
+		// have moved the height again — keep the same frame up and re-fit.
+		r.holding = false
+		return r, r.fit(r.held)
+	}
+
+	// The frame on screen right now: what a change in this update holds.
+	var before tea.View
+	if !r.holding {
+		before = r.View()
 	}
 	inner, cmd := r.inner.Update(msg)
 	r.inner = inner
 	if _, ok := msg.(tea.WindowSizeMsg); ok && !r.sized {
 		r.sized = true
-		r.tracker = resizehook.NewTracker(r.inner.(resizeHookTarget).hookMeasure())
+		r.last = r.inner.(resizeHookTarget).hookMeasure()
 	}
-	return r, tea.Batch(cmd, r.observe())
+	if r.holding {
+		if r.inner.(resizeHookTarget).hookDone() {
+			r.holding = false
+		}
+		return r, cmd
+	}
+	return r, tea.Batch(cmd, r.fit(before))
 }
 
-func (r resizeHookModel) View() tea.View { return r.inner.View() }
+func (r resizeHookModel) View() tea.View {
+	switch {
+	case !r.sized:
+		return blankView(r.inner.View())
+	case r.holding:
+		return r.held
+	}
+	return r.inner.View()
+}
 
-// observe feeds the current height to the debounce: a confirmed change
-// returns the hook command (never blocking — bubbletea runs it in its own
-// goroutine), a pending one schedules the confirming tick.
-func (r *resizeHookModel) observe() tea.Cmd {
+// blankView is v with nothing drawn (and no cursor), keeping its terminal
+// modes so the pre-size blank doesn't toggle them.
+func blankView(v tea.View) tea.View {
+	v.Content = ""
+	v.Cursor = nil
+	return v
+}
+
+// fit starts a hold showing frame and returns the hook command when the
+// current height differs from the last reported one; otherwise nil.
+func (r *resizeHookModel) fit(frame tea.View) tea.Cmd {
 	t := r.inner.(resizeHookTarget)
 	if !r.sized || t.hookDone() {
 		return nil
 	}
 	h, w := t.hookFrame()
-	if r.tracker.Observe(h) {
-		return runDialogResizeHook(r.tmpl, h, w)
+	if h == r.last {
+		return nil
 	}
-	if r.tracker.Pending() {
-		return tea.Tick(resizeDebounce, func(time.Time) tea.Msg { return resizeDebounceMsg{} })
-	}
-	return nil
+	r.last = h
+	r.seq++
+	r.holding = true
+	r.held = frame
+	seq, tmpl := r.seq, r.tmpl
+	return tea.Batch(
+		func() tea.Msg {
+			_ = runDialogResizeHook(tmpl, h, w) // an error just ends the hold
+			return resizeDoneMsg{seq}
+		},
+		tea.Tick(resizeHoldTimeout, func(time.Time) tea.Msg { return resizeDoneMsg{seq} }),
+	)
 }
 
 // --- resizeHookTarget implementations ---------------------------------------
