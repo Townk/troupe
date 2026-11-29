@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   background — the frame fill and every span painted on it. It was always
   the built-in Mantle (#181825); that stays the default. `Surface` in
   `dialog.Theme`. The `jobs` dashboard keeps Mantle.
+- `TROUPE_CANCEL_ON_BLUR`: when set, a dialog that loses focus ends
+  unanswered, as if Esc had been pressed (exit 130, or a cancel record on
+  the fifo) — even from a text field, where Esc alone first leaves the
+  field. It turns the terminal's focus reporting on to hear it. For a host
+  that floats dialogs over something clickable (a Rex layer).
 
 ### Changed
 
