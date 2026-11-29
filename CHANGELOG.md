@@ -5,6 +5,21 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.7] - 2026-11-28
+
+### Added
+
+- `--no-frame` on the dialog commands (`confirm`, `line`, `text`,
+  `choose`, `form`): draw the dialog without its outer rounded border, for
+  a host pane that is already the modal (e.g. a Rex layer). The title,
+  rule, fields, hint and background are unchanged; `--width` is then the
+  content width plus the horizontal padding, and `--measure` prints two
+  rows fewer. With `--no-frame`, a `TROUPE_RESIZE_CMD` re-fit no longer
+  holds the previous frame: each state is drawn at once while the host
+  resizes (there is no border to show half-drawn). The hook still runs one
+  at a time and reports a change made meanwhile, at the newest height,
+  when it returns.
+
 ## [0.2.6] - 2026-11-28
 
 ### Changed

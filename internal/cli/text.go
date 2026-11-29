@@ -30,6 +30,7 @@ func runTextCmd(args []string) int {
 		Padding:   c.padding,
 		Inset:     c.inset,
 		Width:     c.width,
+		Frameless: c.noFrame,
 		ResizeCmd: c.resizeCmd,
 	}
 

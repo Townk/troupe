@@ -50,6 +50,12 @@ import (
 //
 // Once the dialog is submitted or cancelled the hook never fires again and a
 // running hold is released.
+//
+// Frameless dialogs (--no-frame) are not held: with no border there are no
+// box edges to show clipped, so each state is drawn at once while the host
+// animates. The hook still runs one at a time — a change made while one is
+// in flight is reported, with the newest height, when it returns — and the
+// startup frame is drawn at once too.
 
 // resizeHookTarget is what a dialog model exposes so the wrapper can watch
 // its frame. All three are pure reads of the model's current state.
@@ -64,6 +70,9 @@ type resizeHookTarget interface {
 	// hookDone reports that the dialog has been submitted or cancelled;
 	// the hook never fires after that.
 	hookDone() bool
+	// hookHolds reports whether the previous frame is held while the hook
+	// runs: true for a bordered frame, false for --no-frame.
+	hookHolds() bool
 }
 
 // resizeHoldTimeout bounds how long a hold waits for the hook: a hung or
@@ -90,7 +99,8 @@ type resizeHookModel struct {
 	sized bool
 	// last is the height last reported to (or launched by) the host.
 	last int
-	// holding: a hook is in flight and View returns held.
+	// holding: a hook is in flight; View returns held when the target
+	// holds (hookHolds), else the current frame.
 	holding bool
 	held    tea.View
 	// seq numbers holds so a stale resizeDoneMsg can't end a newer one.
@@ -155,7 +165,7 @@ func (r resizeHookModel) View() tea.View {
 	switch {
 	case !r.sized:
 		return blankView(r.inner.View())
-	case r.holding:
+	case r.holding && r.inner.(resizeHookTarget).hookHolds():
 		return r.held
 	}
 	return r.inner.View()
@@ -205,12 +215,16 @@ func (m model) hookMeasure() int { return measureHeight(m.render()) }
 
 func (m model) hookDone() bool { return m.submitted || m.quitting || m.thinking }
 
+func (m model) hookHolds() bool { return !m.frameless }
+
 func (m formModel) hookFrame() (int, int) { return measureHeight(m.render()), m.width }
 
 // hookMeasure: a form's --measure is its tallest focus state.
 func (m formModel) hookMeasure() int { return m.maxHeight(m.width) }
 
 func (m formModel) hookDone() bool { return m.submitted || m.cancelled }
+
+func (m formModel) hookHolds() bool { return !m.frameless }
 
 // rootModel (the --out-fifo/--in-fifo input) delegates to its input model;
 // once it has handed off to the processing state the dialog is submitted.
@@ -226,6 +240,14 @@ func (r rootModel) hookMeasure() int {
 		return m.hookMeasure()
 	}
 	return 0
+}
+
+// hookHolds: the processing state is always framed.
+func (r rootModel) hookHolds() bool {
+	if m, ok := r.current.(model); ok {
+		return m.hookHolds()
+	}
+	return true
 }
 
 func (r rootModel) hookDone() bool {

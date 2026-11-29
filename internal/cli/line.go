@@ -30,6 +30,7 @@ func runLineCmd(args []string) int {
 		Inset:       c.inset,
 		Width:       c.width,
 		ResizeCmd:   c.resizeCmd,
+		Frameless:   c.noFrame,
 	}
 
 	if c.measure {

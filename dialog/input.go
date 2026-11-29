@@ -67,14 +67,16 @@ const (
 // model is the thin standalone bubbletea model. It wraps a single field and
 // owns the frame (title/prompt/variant/theme/width/padding/inset).
 type model struct {
-	fld       field
-	theme     Theme
-	variant   string
-	title     string
-	prompt    string
-	width     int
-	padding   int
-	inset     int
+	fld     field
+	theme   Theme
+	variant string
+	title   string
+	prompt  string
+	width   int
+	padding int
+	inset   int
+	// frameless drops the outer border (--no-frame); see frameChrome.
+	frameless bool
 	submitted bool
 	quitting  bool
 	// singleLine is kept for hint rendering only.
@@ -122,13 +124,7 @@ func newInputModel(theme Theme, variant, title, prompt, value, placeholder strin
 func (m model) Init() tea.Cmd { return m.fld.initCmd() }
 
 // innerW computes the width available inside the outer frame for the field.
-func (m *model) innerW() int {
-	w := m.width - frameBorder - 2*frameHPad
-	if w < 1 {
-		w = 1
-	}
-	return w
-}
+func (m *model) innerW() int { return chromeInnerW(m.width, m.frameless) }
 
 // resize re-sizes the field from the current pane width.
 func (m *model) resize() {
@@ -284,7 +280,7 @@ func (m model) render() string {
 		sections = append(sections, prompt)
 	}
 	sections = append(sections, m.fld.view(iW, true, theme.Mantle))
-	return renderFrame(m.theme, m.variant, m.title, sections, hint, m.width, m.padding, m.inset)
+	return frameChrome(m.frameless)(m.theme, m.variant, m.title, sections, hint, m.width, m.padding, m.inset)
 }
 
 const (
@@ -398,7 +394,7 @@ func (m model) renderThinking() string {
 	if m.inline {
 		return m.inlineLayout(top, box, activity)
 	}
-	return renderFrame(m.theme, m.variant, m.title, []string{top, box}, activity, m.width, m.padding, m.inset)
+	return frameChrome(m.frameless)(m.theme, m.variant, m.title, []string{top, box}, activity, m.width, m.padding, m.inset)
 }
 
 // truncateToWidth shortens s to at most w display columns (rune/width-safe, no

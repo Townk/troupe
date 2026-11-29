@@ -147,6 +147,30 @@ func RenderFrame(t Theme, variant, title string, body []string, hint string, wid
 	return renderFrame(t, variant, title, body, hint, width, padding, inset)
 }
 
+// frameChrome returns the renderer for a dialog's chrome: the rounded outer
+// border (renderFrame), or none (renderFrameless) for a host whose pane is
+// already the modal — a Rex layer, say — where troupe's border only doubles
+// up and, while the host animates a resize, shows half-drawn box edges.
+func frameChrome(frameless bool) func(Theme, string, string, []string, string, int, int, int) string {
+	if frameless {
+		return renderFrameless
+	}
+	return renderFrame
+}
+
+// chromeInnerW is the content width inside a dialog's chrome at a pane width:
+// both horizontal paddings, plus the border cells when framed. Never < 1.
+func chromeInnerW(width int, frameless bool) int {
+	w := width - 2*frameHPad
+	if !frameless {
+		w -= frameBorder
+	}
+	if w < 1 {
+		w = 1
+	}
+	return w
+}
+
 func appendBlanks(rows []string, n int) []string {
 	for i := 0; i < n; i++ {
 		rows = append(rows, "")

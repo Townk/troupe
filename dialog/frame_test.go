@@ -98,3 +98,45 @@ func TestRenderFramePaddingRows(t *testing.T) {
 		t.Fatalf("title must follow the padding rows, got %q", lines[3])
 	}
 }
+
+// TestFramelessFormHasNoBorder: --no-frame drops the rounded border's two
+// rows and two columns; the content gains the two border cells of width.
+func TestFramelessFormHasNoBorder(t *testing.T) {
+	o := FormOptions{Theme: defaultTheme(), Title: "New agent", Padding: 1, Inset: 1, Width: 54,
+		Fields: []FormFieldSpec{{Key: "folder", Type: "line", Prompt: "Folder"}}}
+	framed := MeasureForm(o)
+	o.Frameless = true
+	if got := MeasureForm(o); got != framed-2 {
+		t.Fatalf("frameless height = %d, want framed %d − 2", got, framed)
+	}
+	m := buildFormModelFromSpecs(o)
+	m.width = o.Width
+	// The field's own input box keeps its border; only the outer edges go.
+	lines := strings.Split(strip(m.render()), "\n")
+	for i, l := range lines {
+		r := []rune(l)
+		if len(r) != o.Width {
+			t.Fatalf("line %d is %d cells, want the full width %d: %q", i, len(r), o.Width, l)
+		}
+		for _, c := range []rune{r[0], r[len(r)-1]} {
+			if strings.ContainsRune("╭╮╰╯│─", c) {
+				t.Fatalf("frameless line %d still has an outer border cell: %q", i, l)
+			}
+		}
+	}
+	if m.innerW() != o.Width-2*frameHPad {
+		t.Fatalf("frameless innerW = %d, want %d", m.innerW(), o.Width-2*frameHPad)
+	}
+}
+
+// TestFramelessLineAndConfirmMeasure: the single-field dialogs lose the same
+// two border rows.
+func TestFramelessLineAndConfirmMeasure(t *testing.T) {
+	l := LineOptions{Theme: defaultTheme(), Title: "Rename", Prompt: "New name", Padding: 1, Inset: 1, Width: 54}
+	c := ConfirmOptions{Theme: defaultTheme(), Title: "Stop agent", Prompt: "Stop it?", Padding: 1, Inset: 1, Width: 54}
+	lf, cf := MeasureLine(l), MeasureConfirm(c)
+	l.Frameless, c.Frameless = true, true
+	if MeasureLine(l) != lf-2 || MeasureConfirm(c) != cf-2 {
+		t.Fatalf("frameless line/confirm = %d/%d, want %d/%d", MeasureLine(l), MeasureConfirm(c), lf-2, cf-2)
+	}
+}

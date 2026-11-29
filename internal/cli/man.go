@@ -138,6 +138,15 @@ func Man() string {
 	b.WriteString(EscapeLine(
 		"any first re-fit returns. It never fires after submit/cancel.",
 	) + "\n")
+	b.WriteString(EscapeLine(
+		"With --no-frame there is no border to show half-drawn, so nothing is held:",
+	) + "\n")
+	b.WriteString(EscapeLine(
+		"each state is drawn at once while the command runs (one at a time; a change",
+	) + "\n")
+	b.WriteString(EscapeLine(
+		"made meanwhile is reported, at the newest height, when it returns).",
+	) + "\n")
 
 	b.WriteString(".SH THEMING\n")
 	b.WriteString(".PP\n")

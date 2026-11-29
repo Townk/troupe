@@ -212,6 +212,9 @@ frame inter\-section blank rows
 .TP
 \fB\-\-measure\fR
 print the rendered height and exit (no TUI)
+.TP
+\fB\-\-no\-frame\fR
+no outer border (the host pane is the modal)
 .PP
 Live re\-fit: when TROUPE_RESIZE_CMD is set (read once at startup), the dialog
 widgets run it via 'sh \-c' whenever an update changes their full\-frame height
@@ -222,6 +225,9 @@ settled: until it does (at most 3 s; a failure also ends the wait) the dialog
 keeps drawing its previous frame, then shows the new state. Keys typed meanwhile
 are applied, not lost. At startup nothing is drawn until the pane is sized and
 any first re\-fit returns. It never fires after submit/cancel.
+With \-\-no\-frame there is no border to show half\-drawn, so nothing is held:
+each state is drawn at once while the command runs (one at a time; a change
+made meanwhile is reported, at the newest height, when it returns).
 .SH THEMING
 .PP
 Every \-\-theme\-* flag has a TROUPE_<FLAG> environment fallback, so a script

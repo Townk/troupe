@@ -69,6 +69,10 @@ type ConfirmOptions struct {
 	// ResizeCmd is the TROUPE_RESIZE_CMD live re-fit hook template (%h/%w);
 	// empty: no hook. See resize_hook.go.
 	ResizeCmd string
+	// Frameless drops the outer rounded border (--no-frame), for a host pane
+	// that is already the modal; Width is then the exact content width plus
+	// the horizontal padding. It also turns off the hook's frame hold.
+	Frameless bool
 }
 
 // ConfirmResult is a confirm outcome: Cancelled (ESC/Ctrl-C) or an answer of
@@ -81,7 +85,9 @@ type ConfirmResult struct {
 // RunConfirm runs the confirm dialog and returns its outcome. It never exits the
 // process or writes to stdout.
 func RunConfirm(o ConfirmOptions) (ConfirmResult, error) {
-	fm, err := runProgram(newConfirmModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Affirmative, o.Negative, o.DefaultNegative, o.Padding, o.Inset), o.ResizeCmd)
+	m := newConfirmModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Affirmative, o.Negative, o.DefaultNegative, o.Padding, o.Inset)
+	m.frameless = o.Frameless
+	fm, err := runProgram(m, o.ResizeCmd)
 	if err != nil {
 		return ConfirmResult{}, err
 	}
@@ -96,6 +102,7 @@ func RunConfirm(o ConfirmOptions) (ConfirmResult, error) {
 // o.Width — identical to `ai-playbook input --type confirm --measure`.
 func MeasureConfirm(o ConfirmOptions) int {
 	m := newConfirmModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Affirmative, o.Negative, o.DefaultNegative, o.Padding, o.Inset)
+	m.frameless = o.Frameless
 	m.width = o.Width
 	return measureHeight(m.render())
 }
@@ -117,6 +124,10 @@ type LineOptions struct {
 	// ResizeCmd is the TROUPE_RESIZE_CMD live re-fit hook template (%h/%w);
 	// empty: no hook. See resize_hook.go.
 	ResizeCmd string
+	// Frameless drops the outer rounded border (--no-frame), for a host pane
+	// that is already the modal; Width is then the exact content width plus
+	// the horizontal padding. It also turns off the hook's frame hold.
+	Frameless bool
 }
 
 // TextOptions configures a multi-line editor dialog. Height is the viewport rows.
@@ -134,6 +145,10 @@ type TextOptions struct {
 	// ResizeCmd is the TROUPE_RESIZE_CMD live re-fit hook template (%h/%w);
 	// empty: no hook. See resize_hook.go.
 	ResizeCmd string
+	// Frameless drops the outer rounded border (--no-frame), for a host pane
+	// that is already the modal; Width is then the exact content width plus
+	// the horizontal padding. It also turns off the hook's frame hold.
+	Frameless bool
 }
 
 // ValueResult is a line/text/choose outcome: Cancelled or a submitted Value.
@@ -145,12 +160,14 @@ type ValueResult struct {
 // RunLine runs the one-line input dialog and returns its outcome.
 func RunLine(o LineOptions) (ValueResult, error) {
 	m := newInputModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Value, o.Placeholder, 1, o.Padding, o.Inset, true, o.Icon)
+	m.frameless = o.Frameless
 	return runValueModel(m, o.ResizeCmd)
 }
 
 // RunText runs the multi-line editor dialog and returns its outcome.
 func RunText(o TextOptions) (ValueResult, error) {
 	m := newInputModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Value, "", o.Height, o.Padding, o.Inset, false, o.Icon)
+	m.frameless = o.Frameless
 	return runValueModel(m, o.ResizeCmd)
 }
 
@@ -170,6 +187,7 @@ func runValueModel(m model, resizeCmd string) (ValueResult, error) {
 // o.Width — identical to `ai-playbook input --type line --measure`.
 func MeasureLine(o LineOptions) int {
 	m := newInputModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Value, o.Placeholder, 1, o.Padding, o.Inset, true, o.Icon)
+	m.frameless = o.Frameless
 	m.width = o.Width
 	m.resize()
 	return measureHeight(m.render())
@@ -179,6 +197,7 @@ func MeasureLine(o LineOptions) int {
 // o.Width — identical to `ai-playbook input --type text --measure`.
 func MeasureText(o TextOptions) int {
 	m := newInputModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Value, "", o.Height, o.Padding, o.Inset, false, o.Icon)
+	m.frameless = o.Frameless
 	m.width = o.Width
 	m.resize()
 	return measureHeight(m.render())
@@ -202,12 +221,18 @@ type ChooseOptions struct {
 	// ResizeCmd is the TROUPE_RESIZE_CMD live re-fit hook template (%h/%w);
 	// empty: no hook. See resize_hook.go.
 	ResizeCmd string
+	// Frameless drops the outer rounded border (--no-frame), for a host pane
+	// that is already the modal; Width is then the exact content width plus
+	// the horizontal padding. It also turns off the hook's frame hold.
+	Frameless bool
 }
 
 // RunChoose runs the selection dialog and returns its outcome. For a multi
 // selection Value is newline-joined (one selection per line).
 func RunChoose(o ChooseOptions) (ValueResult, error) {
-	fm, err := runProgram(newChooseModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Options, o.Multi, o.Other, o.Padding, o.Inset), o.ResizeCmd)
+	m := newChooseModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Options, o.Multi, o.Other, o.Padding, o.Inset)
+	m.frameless = o.Frameless
+	fm, err := runProgram(m, o.ResizeCmd)
 	if err != nil {
 		return ValueResult{}, err
 	}
@@ -226,6 +251,7 @@ func RunChoose(o ChooseOptions) (ValueResult, error) {
 // o.Width — identical to `ai-playbook input --type choose --measure`.
 func MeasureChoose(o ChooseOptions) int {
 	m := newChooseModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Options, o.Multi, o.Other, o.Padding, o.Inset)
+	m.frameless = o.Frameless
 	m.width = o.Width
 	return measureHeight(m.render())
 }
@@ -263,6 +289,10 @@ type FormOptions struct {
 	// ResizeCmd is the TROUPE_RESIZE_CMD live re-fit hook template (%h/%w);
 	// empty: no hook. See resize_hook.go.
 	ResizeCmd string
+	// Frameless drops the outer rounded border (--no-frame), for a host pane
+	// that is already the modal; Width is then the exact content width plus
+	// the horizontal padding. It also turns off the hook's frame hold.
+	Frameless bool
 }
 
 // FormPair is one submitted key/value of a form, in field order.
@@ -293,14 +323,15 @@ func buildFormModelFromSpecs(o FormOptions) formModel {
 		fields[i] = buildFieldFromSpec(o.Theme, fs)
 	}
 	return formModel{
-		theme:   o.Theme,
-		title:   o.Title,
-		specs:   specs,
-		fields:  fields,
-		focus:   0,
-		width:   64,
-		padding: o.Padding,
-		inset:   o.Inset,
+		theme:     o.Theme,
+		title:     o.Title,
+		specs:     specs,
+		fields:    fields,
+		focus:     0,
+		width:     64,
+		padding:   o.Padding,
+		inset:     o.Inset,
+		frameless: o.Frameless,
 	}
 }
 

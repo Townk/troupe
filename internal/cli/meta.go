@@ -176,6 +176,7 @@ var crossCuttingFlags = []FlagSpec{
 	{Name: "padding", Arg: "<rows>", Summary: "frame vertical padding rows"},
 	{Name: "inset", Arg: "<rows>", Summary: "frame inter-section blank rows"},
 	{Name: "measure", Summary: "print the rendered height and exit (no TUI)"},
+	{Name: "no-frame", Summary: "no outer border (the host pane is the modal)"},
 }
 
 // ThemeFlags returns the --theme-* flags, each carrying its TROUPE_* env name
@@ -213,7 +214,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "Exit codes: 0 submit/affirmative · 1 confirm-negative · 130 cancel · 2 usage error")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Every dialog subcommand (confirm/line/text/choose/form) also accepts --title/")
-	fmt.Fprintln(w, "--padding/--inset/--width/--measure and the --theme-* flags (each with a")
+	fmt.Fprintln(w, "--padding/--inset/--width/--measure/--no-frame and the --theme-* flags (each with a")
 	fmt.Fprintln(w, "TROUPE_<FLAG> environment fallback, then ASK_<FLAG>; flag > env > default).")
 	fmt.Fprintln(w, "jobs has its own --width/--measure; frame and timeline are ported pane widgets")
 	fmt.Fprintln(w, "with their own flags — their color flags fall back to TROUPE_FRAME_*/")

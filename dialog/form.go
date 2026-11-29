@@ -71,14 +71,16 @@ func parseFormSpec(raw string) ([]formField, error) {
 
 // formModel is the bubbletea model for the native single-frame tabbed form.
 type formModel struct {
-	theme     Theme
-	title     string
-	specs     []formField // original spec (for names/labels/types)
-	fields    []field     // constructed field implementations
-	focus     int
-	width     int
-	padding   int
-	inset     int
+	theme   Theme
+	title   string
+	specs   []formField // original spec (for names/labels/types)
+	fields  []field     // constructed field implementations
+	focus   int
+	width   int
+	padding int
+	inset   int
+	// frameless drops the outer border (--no-frame); see frameChrome.
+	frameless bool
 	submitted bool
 	cancelled bool
 }
@@ -146,13 +148,7 @@ func (m formModel) Init() tea.Cmd {
 	return m.fields[m.focus].initCmd()
 }
 
-func (m formModel) innerW() int {
-	w := m.width - frameBorder - 2*frameHPad
-	if w < 1 {
-		w = 1
-	}
-	return w
-}
+func (m formModel) innerW() int { return chromeInnerW(m.width, m.frameless) }
 
 // allFilled returns true when every field reports filled().
 func (m *formModel) allFilled() bool {
@@ -307,7 +303,7 @@ func (m formModel) maxHeight(width int) int {
 
 func (m formModel) render() string {
 	iW := m.innerW()
-	// Forms are ALWAYS framed (no inline layout), so every span paints the frame's
+	// Forms are never inline (framed or --no-frame), so every span paints the frame's
 	// Mantle background via the field.view contract — the tab row, the description
 	// (promptStyle is Text-on-Mantle), and the focused field's own view — so none
 	// bleeds the terminal default (see field.view's contract note).
@@ -318,7 +314,7 @@ func (m formModel) render() string {
 		desc,
 		m.fields[m.focus].view(iW, true, frameBG),
 	}
-	return renderFrame(m.theme, "default", m.title, body, m.hint(), m.width, m.padding, m.inset)
+	return frameChrome(m.frameless)(m.theme, "default", m.title, body, m.hint(), m.width, m.padding, m.inset)
 }
 
 func (m formModel) View() tea.View {

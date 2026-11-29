@@ -411,3 +411,29 @@ func assertCalls(t *testing.T, got, want []hookCall, when string) {
 		}
 	}
 }
+
+// TestResizeHookFramelessDrawsAtOnce: with --no-frame nothing is held — the
+// startup frame and the new focus state are drawn while the hook still
+// blocks — but the hook still runs one at a time: a change made while one is
+// in flight is reported, at the newest height, once it returns.
+func TestResizeHookFramelessDrawsAtOnce(t *testing.T) {
+	f := stubResizeHook(t)
+	o := shortTall()
+	o.Frameless = true
+	_, lineH := frameAt(o, 0)
+	_, textH := frameAt(o, 1)
+	h := newHarness(t, withResizeHook(buildFormModelFromSpecs(o), "x"))
+
+	f.block()
+	h.send(tea.WindowSizeMsg{Width: 64, Height: textH})
+	if first, _ := frameAt(o, 0); h.view() != first {
+		t.Fatal("frameless: the first frame must be drawn while the startup fit runs")
+	}
+	h.send(tea.KeyPressMsg{Code: tea.KeyTab})
+	if second, _ := frameAt(o, 1); h.view() != second {
+		t.Fatal("frameless: the new focus state must be drawn while the hook blocks")
+	}
+	f.release()
+	h.settleAll()
+	assertCalls(t, f.got(), []hookCall{{lineH, 64}, {textH, 64}}, "frameless: serialised, newest height after the in-flight one")
+}
