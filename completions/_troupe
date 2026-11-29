@@ -31,6 +31,7 @@ _troupe_cmd_confirm() {
     '--inset[frame inter-section blank rows]:rows:' \
     '--measure[print the rendered height and exit (no TUI)]' \
     '--no-frame[no outer border (the host pane is the modal)]' \
+    '--hpad[blank columns inside each side (default 2)]:cols:' \
     '--theme-accent[title accent color (hex) (env TROUPE_THEME_ACCENT, falls back to ASK_THEME_ACCENT)]:hex:' \
     '--theme-border[default border/focus color (hex) (env TROUPE_THEME_BORDER, falls back to ASK_THEME_BORDER)]:hex:' \
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
@@ -61,6 +62,7 @@ _troupe_cmd_line() {
     '--inset[frame inter-section blank rows]:rows:' \
     '--measure[print the rendered height and exit (no TUI)]' \
     '--no-frame[no outer border (the host pane is the modal)]' \
+    '--hpad[blank columns inside each side (default 2)]:cols:' \
     '--theme-accent[title accent color (hex) (env TROUPE_THEME_ACCENT, falls back to ASK_THEME_ACCENT)]:hex:' \
     '--theme-border[default border/focus color (hex) (env TROUPE_THEME_BORDER, falls back to ASK_THEME_BORDER)]:hex:' \
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
@@ -91,6 +93,7 @@ _troupe_cmd_text() {
     '--inset[frame inter-section blank rows]:rows:' \
     '--measure[print the rendered height and exit (no TUI)]' \
     '--no-frame[no outer border (the host pane is the modal)]' \
+    '--hpad[blank columns inside each side (default 2)]:cols:' \
     '--theme-accent[title accent color (hex) (env TROUPE_THEME_ACCENT, falls back to ASK_THEME_ACCENT)]:hex:' \
     '--theme-border[default border/focus color (hex) (env TROUPE_THEME_BORDER, falls back to ASK_THEME_BORDER)]:hex:' \
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
@@ -121,6 +124,7 @@ _troupe_cmd_choose() {
     '--inset[frame inter-section blank rows]:rows:' \
     '--measure[print the rendered height and exit (no TUI)]' \
     '--no-frame[no outer border (the host pane is the modal)]' \
+    '--hpad[blank columns inside each side (default 2)]:cols:' \
     '--theme-accent[title accent color (hex) (env TROUPE_THEME_ACCENT, falls back to ASK_THEME_ACCENT)]:hex:' \
     '--theme-border[default border/focus color (hex) (env TROUPE_THEME_BORDER, falls back to ASK_THEME_BORDER)]:hex:' \
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
@@ -149,6 +153,7 @@ _troupe_cmd_form() {
     '--inset[frame inter-section blank rows]:rows:' \
     '--measure[print the rendered height and exit (no TUI)]' \
     '--no-frame[no outer border (the host pane is the modal)]' \
+    '--hpad[blank columns inside each side (default 2)]:cols:' \
     '--theme-accent[title accent color (hex) (env TROUPE_THEME_ACCENT, falls back to ASK_THEME_ACCENT)]:hex:' \
     '--theme-border[default border/focus color (hex) (env TROUPE_THEME_BORDER, falls back to ASK_THEME_BORDER)]:hex:' \
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \

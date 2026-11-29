@@ -47,6 +47,7 @@ func runConfirmCmd(args []string) int {
 		Width:           c.width,
 		ResizeCmd:       c.resizeCmd,
 		Frameless:       c.noFrame,
+		HPad:            c.hpadOpt(),
 	}
 
 	if c.measure {

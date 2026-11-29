@@ -19,7 +19,13 @@ const (
 // follows the variant. body sections and hint are already-styled strings. width
 // is the full pane width; the rule spans it exactly so the border width == width.
 func renderFrame(t Theme, variant, title string, body []string, hint string, width, padding, inset int) string {
-	innerW := width - frameBorder - 2*frameHPad
+	return renderFrameH(t, variant, title, body, hint, width, padding, inset, frameHPad)
+}
+
+// renderFrameH is renderFrame with hpad blank columns inside each side of
+// the border instead of frameHPad.
+func renderFrameH(t Theme, variant, title string, body []string, hint string, width, padding, inset, hpad int) string {
+	innerW := width - frameBorder - 2*hpad
 	if innerW < 1 {
 		innerW = 1
 	}
@@ -50,7 +56,7 @@ func renderFrame(t Theme, variant, title string, body []string, hint string, wid
 		BorderBackground(lipgloss.Color(theme.Mantle)).
 		// Top padding only: the hint sits directly above the bottom border (no
 		// trailing blank line between the hint row and the closing ╰──╯).
-		Padding(padding, frameHPad, 0, frameHPad).
+		Padding(padding, hpad, 0, hpad).
 		Render(strings.Join(rows, "\n"))
 }
 
@@ -63,7 +69,13 @@ func renderFrame(t Theme, variant, title string, body []string, hint string, wid
 // content width: only the horizontal padding is subtracted, not frameBorder
 // (contrast renderFrame's innerW, which subtracts both).
 func renderFrameless(t Theme, variant, title string, body []string, hint string, width, padding, inset int) string {
-	innerW := width - 2*frameHPad
+	return renderFramelessH(t, variant, title, body, hint, width, padding, inset, frameHPad)
+}
+
+// renderFramelessH is renderFrameless with hpad blank columns on each side
+// instead of frameHPad (0: the content meets the host pane's edges).
+func renderFramelessH(t Theme, variant, title string, body []string, hint string, width, padding, inset, hpad int) string {
+	innerW := width - 2*hpad
 	if innerW < 1 {
 		innerW = 1
 	}
@@ -92,7 +104,7 @@ func renderFrameless(t Theme, variant, title string, body []string, hint string,
 		// Top padding only, same as renderFrame: the hint sits directly on
 		// the pane's last content row (no trailing blank line), and no
 		// border chrome for the host's own pane border to double up with.
-		Padding(padding, frameHPad, 0, frameHPad).
+		Padding(padding, hpad, 0, hpad).
 		Render(strings.Join(rows, "\n"))
 }
 
@@ -151,17 +163,19 @@ func RenderFrame(t Theme, variant, title string, body []string, hint string, wid
 // border (renderFrame), or none (renderFrameless) for a host whose pane is
 // already the modal — a Rex layer, say — where troupe's border only doubles
 // up and, while the host animates a resize, shows half-drawn box edges.
-func frameChrome(frameless bool) func(Theme, string, string, []string, string, int, int, int) string {
+// hpad is the blank columns inside each side (frameHPad unless --hpad).
+func frameChrome(frameless bool) func(Theme, string, string, []string, string, int, int, int, int) string {
 	if frameless {
-		return renderFrameless
+		return renderFramelessH
 	}
-	return renderFrame
+	return renderFrameH
 }
 
 // chromeInnerW is the content width inside a dialog's chrome at a pane width:
-// both horizontal paddings, plus the border cells when framed. Never < 1.
-func chromeInnerW(width int, frameless bool) int {
-	w := width - 2*frameHPad
+// both horizontal paddings (hpad each), plus the border cells when framed.
+// Never < 1.
+func chromeInnerW(width int, frameless bool, hpad int) int {
+	w := width - 2*hpad
 	if !frameless {
 		w -= frameBorder
 	}

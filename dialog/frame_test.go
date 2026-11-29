@@ -140,3 +140,29 @@ func TestFramelessLineAndConfirmMeasure(t *testing.T) {
 		t.Fatalf("frameless line/confirm = %d/%d, want %d/%d", MeasureLine(l), MeasureConfirm(c), lf-2, cf-2)
 	}
 }
+
+// TestHPadZeroFrameless: --hpad 0 --no-frame --padding 0 puts the title on
+// the first row and the content against both edges.
+func TestHPadZeroFrameless(t *testing.T) {
+	zero := 0
+	o := FormOptions{Theme: defaultTheme(), Title: "New agent", Padding: 0, Inset: 1, Width: 54,
+		Frameless: true, HPad: &zero,
+		Fields: []FormFieldSpec{{Key: "folder", Type: "line", Prompt: "Folder"}}}
+	m := buildFormModelFromSpecs(o)
+	m.width = o.Width
+	if m.innerW() != o.Width {
+		t.Fatalf("innerW = %d, want the full width %d", m.innerW(), o.Width)
+	}
+	lines := strings.Split(strip(m.render()), "\n")
+	if !strings.HasPrefix(lines[0], "▓▓▓ New agent") {
+		t.Fatalf("first row must be the title at column 0, got %q", lines[0])
+	}
+	if r := []rune(lines[1]); len(r) != o.Width || r[0] != '━' || r[len(r)-1] != '━' {
+		t.Fatalf("the rule must span the full width edge to edge, got %q", lines[1])
+	}
+	def := o
+	def.HPad = nil
+	if d := buildFormModelFromSpecs(def); chromeInnerW(54, true, d.hpad) != 54-2*frameHPad {
+		t.Fatal("nil HPad must keep the default padding")
+	}
+}

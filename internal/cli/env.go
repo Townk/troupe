@@ -94,10 +94,20 @@ type common struct {
 	measure bool
 	// noFrame is --no-frame: drop the outer border (dialog Frameless).
 	noFrame bool
-	theme   *dialog.Theme
+	// hpad is --hpad: blank columns inside each side; <0 = default.
+	hpad  int
+	theme *dialog.Theme
 	// resizeCmd is TROUPE_RESIZE_CMD (the live re-fit hook template, the
 	// same contract jobs --follow honours), read at startup; empty: no hook.
 	resizeCmd string
+}
+
+// hpadOpt is --hpad for the dialog options: nil when not given.
+func (c *common) hpadOpt() *int {
+	if c.hpad < 0 {
+		return nil
+	}
+	return &c.hpad
 }
 
 // registerCommon binds the cross-cutting flags (--title/--width/--padding/
@@ -111,6 +121,7 @@ func registerCommon(fs *flag.FlagSet) *common {
 	fs.IntVar(&c.inset, "inset", 1, "frame inter-section blank rows")
 	fs.BoolVar(&c.measure, "measure", false, "print the rendered height and exit (no TUI)")
 	fs.BoolVar(&c.noFrame, "no-frame", false, "no outer border (the host pane is the modal)")
+	fs.IntVar(&c.hpad, "hpad", -1, "blank columns inside each side (default 2)")
 	c.theme = registerTheme(fs)
 	c.resizeCmd = os.Getenv(resizehook.Env)
 	return c

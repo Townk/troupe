@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.8] - 2026-11-29
+
+### Added
+
+- `--hpad <cols>` on the dialog commands (`confirm`, `line`, `text`,
+  `choose`, `form`): the blank columns inside each side of the chrome
+  (default 2, unchanged). With `--no-frame --hpad 0` the content meets the
+  host pane's edges; `--padding 0` already drops the blank row above the
+  title. `HPad` in the dialog option structs (nil keeps the default).
+
 ## [0.2.7] - 2026-11-28
 
 ### Added

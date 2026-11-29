@@ -124,6 +124,7 @@ func runFormCmd(args []string) int {
 		Inset:     c.inset,
 		Width:     c.width,
 		Frameless: c.noFrame,
+		HPad:      c.hpadOpt(),
 		ResizeCmd: c.resizeCmd,
 	}
 

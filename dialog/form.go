@@ -81,6 +81,9 @@ type formModel struct {
 	inset   int
 	// frameless drops the outer border (--no-frame); see frameChrome.
 	frameless bool
+	// hpad is the blank columns inside each side of the chrome (--hpad;
+	// frameHPad by default).
+	hpad      int
 	submitted bool
 	cancelled bool
 }
@@ -138,6 +141,7 @@ func newFormModel(theme Theme, title string, specs []formField, padding, inset i
 		width:   64,
 		padding: padding,
 		inset:   inset,
+		hpad:    frameHPad,
 	}
 }
 
@@ -148,7 +152,7 @@ func (m formModel) Init() tea.Cmd {
 	return m.fields[m.focus].initCmd()
 }
 
-func (m formModel) innerW() int { return chromeInnerW(m.width, m.frameless) }
+func (m formModel) innerW() int { return chromeInnerW(m.width, m.frameless, m.hpad) }
 
 // allFilled returns true when every field reports filled().
 func (m *formModel) allFilled() bool {
@@ -314,7 +318,7 @@ func (m formModel) render() string {
 		desc,
 		m.fields[m.focus].view(iW, true, frameBG),
 	}
-	return frameChrome(m.frameless)(m.theme, "default", m.title, body, m.hint(), m.width, m.padding, m.inset)
+	return frameChrome(m.frameless)(m.theme, "default", m.title, body, m.hint(), m.width, m.padding, m.inset, m.hpad)
 }
 
 func (m formModel) View() tea.View {

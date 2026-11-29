@@ -51,6 +51,15 @@ func runProgram(m tea.Model, resizeCmd string) (tea.Model, error) {
 	return unwrapResizeHook(fm), err
 }
 
+// hpadOr is *p, or the default horizontal padding (frameHPad) when p is nil
+// or negative.
+func hpadOr(p *int) int {
+	if p == nil || *p < 0 {
+		return frameHPad
+	}
+	return *p
+}
+
 // --- confirm -----------------------------------------------------------------
 
 // ConfirmOptions configures a confirm dialog. Variant is "default"|"danger"|
@@ -73,6 +82,9 @@ type ConfirmOptions struct {
 	// that is already the modal; Width is then the exact content width plus
 	// the horizontal padding. It also turns off the hook's frame hold.
 	Frameless bool
+	// HPad is the blank columns inside each side of the chrome (--hpad);
+	// nil: the default, 2.
+	HPad *int
 }
 
 // ConfirmResult is a confirm outcome: Cancelled (ESC/Ctrl-C) or an answer of
@@ -87,6 +99,7 @@ type ConfirmResult struct {
 func RunConfirm(o ConfirmOptions) (ConfirmResult, error) {
 	m := newConfirmModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Affirmative, o.Negative, o.DefaultNegative, o.Padding, o.Inset)
 	m.frameless = o.Frameless
+	m.hpad = hpadOr(o.HPad)
 	fm, err := runProgram(m, o.ResizeCmd)
 	if err != nil {
 		return ConfirmResult{}, err
@@ -103,6 +116,7 @@ func RunConfirm(o ConfirmOptions) (ConfirmResult, error) {
 func MeasureConfirm(o ConfirmOptions) int {
 	m := newConfirmModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Affirmative, o.Negative, o.DefaultNegative, o.Padding, o.Inset)
 	m.frameless = o.Frameless
+	m.hpad = hpadOr(o.HPad)
 	m.width = o.Width
 	return measureHeight(m.render())
 }
@@ -128,6 +142,9 @@ type LineOptions struct {
 	// that is already the modal; Width is then the exact content width plus
 	// the horizontal padding. It also turns off the hook's frame hold.
 	Frameless bool
+	// HPad is the blank columns inside each side of the chrome (--hpad);
+	// nil: the default, 2.
+	HPad *int
 }
 
 // TextOptions configures a multi-line editor dialog. Height is the viewport rows.
@@ -149,6 +166,9 @@ type TextOptions struct {
 	// that is already the modal; Width is then the exact content width plus
 	// the horizontal padding. It also turns off the hook's frame hold.
 	Frameless bool
+	// HPad is the blank columns inside each side of the chrome (--hpad);
+	// nil: the default, 2.
+	HPad *int
 }
 
 // ValueResult is a line/text/choose outcome: Cancelled or a submitted Value.
@@ -161,6 +181,7 @@ type ValueResult struct {
 func RunLine(o LineOptions) (ValueResult, error) {
 	m := newInputModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Value, o.Placeholder, 1, o.Padding, o.Inset, true, o.Icon)
 	m.frameless = o.Frameless
+	m.hpad = hpadOr(o.HPad)
 	return runValueModel(m, o.ResizeCmd)
 }
 
@@ -168,6 +189,7 @@ func RunLine(o LineOptions) (ValueResult, error) {
 func RunText(o TextOptions) (ValueResult, error) {
 	m := newInputModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Value, "", o.Height, o.Padding, o.Inset, false, o.Icon)
 	m.frameless = o.Frameless
+	m.hpad = hpadOr(o.HPad)
 	return runValueModel(m, o.ResizeCmd)
 }
 
@@ -188,6 +210,7 @@ func runValueModel(m model, resizeCmd string) (ValueResult, error) {
 func MeasureLine(o LineOptions) int {
 	m := newInputModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Value, o.Placeholder, 1, o.Padding, o.Inset, true, o.Icon)
 	m.frameless = o.Frameless
+	m.hpad = hpadOr(o.HPad)
 	m.width = o.Width
 	m.resize()
 	return measureHeight(m.render())
@@ -198,6 +221,7 @@ func MeasureLine(o LineOptions) int {
 func MeasureText(o TextOptions) int {
 	m := newInputModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Value, "", o.Height, o.Padding, o.Inset, false, o.Icon)
 	m.frameless = o.Frameless
+	m.hpad = hpadOr(o.HPad)
 	m.width = o.Width
 	m.resize()
 	return measureHeight(m.render())
@@ -225,6 +249,9 @@ type ChooseOptions struct {
 	// that is already the modal; Width is then the exact content width plus
 	// the horizontal padding. It also turns off the hook's frame hold.
 	Frameless bool
+	// HPad is the blank columns inside each side of the chrome (--hpad);
+	// nil: the default, 2.
+	HPad *int
 }
 
 // RunChoose runs the selection dialog and returns its outcome. For a multi
@@ -232,6 +259,7 @@ type ChooseOptions struct {
 func RunChoose(o ChooseOptions) (ValueResult, error) {
 	m := newChooseModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Options, o.Multi, o.Other, o.Padding, o.Inset)
 	m.frameless = o.Frameless
+	m.hpad = hpadOr(o.HPad)
 	fm, err := runProgram(m, o.ResizeCmd)
 	if err != nil {
 		return ValueResult{}, err
@@ -252,6 +280,7 @@ func RunChoose(o ChooseOptions) (ValueResult, error) {
 func MeasureChoose(o ChooseOptions) int {
 	m := newChooseModel(o.Theme, o.Variant, o.Title, o.Prompt, o.Options, o.Multi, o.Other, o.Padding, o.Inset)
 	m.frameless = o.Frameless
+	m.hpad = hpadOr(o.HPad)
 	m.width = o.Width
 	return measureHeight(m.render())
 }
@@ -293,6 +322,9 @@ type FormOptions struct {
 	// that is already the modal; Width is then the exact content width plus
 	// the horizontal padding. It also turns off the hook's frame hold.
 	Frameless bool
+	// HPad is the blank columns inside each side of the chrome (--hpad);
+	// nil: the default, 2.
+	HPad *int
 }
 
 // FormPair is one submitted key/value of a form, in field order.
@@ -332,6 +364,7 @@ func buildFormModelFromSpecs(o FormOptions) formModel {
 		padding:   o.Padding,
 		inset:     o.Inset,
 		frameless: o.Frameless,
+		hpad:      hpadOr(o.HPad),
 	}
 }
 

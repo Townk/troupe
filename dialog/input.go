@@ -77,6 +77,9 @@ type model struct {
 	inset   int
 	// frameless drops the outer border (--no-frame); see frameChrome.
 	frameless bool
+	// hpad is the blank columns inside each side of the chrome (--hpad;
+	// frameHPad by default).
+	hpad      int
 	submitted bool
 	quitting  bool
 	// singleLine is kept for hint rendering only.
@@ -117,14 +120,14 @@ func newInputModel(theme Theme, variant, title, prompt, value, placeholder strin
 	return model{
 		fld: fld, theme: theme, variant: variant, title: title, prompt: prompt,
 		singleLine: singleLine, width: 64,
-		padding: padding, inset: inset,
+		padding: padding, inset: inset, hpad: frameHPad,
 	}
 }
 
 func (m model) Init() tea.Cmd { return m.fld.initCmd() }
 
 // innerW computes the width available inside the outer frame for the field.
-func (m *model) innerW() int { return chromeInnerW(m.width, m.frameless) }
+func (m *model) innerW() int { return chromeInnerW(m.width, m.frameless, m.hpad) }
 
 // resize re-sizes the field from the current pane width.
 func (m *model) resize() {
@@ -280,7 +283,7 @@ func (m model) render() string {
 		sections = append(sections, prompt)
 	}
 	sections = append(sections, m.fld.view(iW, true, theme.Mantle))
-	return frameChrome(m.frameless)(m.theme, m.variant, m.title, sections, hint, m.width, m.padding, m.inset)
+	return frameChrome(m.frameless)(m.theme, m.variant, m.title, sections, hint, m.width, m.padding, m.inset, m.hpad)
 }
 
 const (
@@ -394,7 +397,7 @@ func (m model) renderThinking() string {
 	if m.inline {
 		return m.inlineLayout(top, box, activity)
 	}
-	return frameChrome(m.frameless)(m.theme, m.variant, m.title, []string{top, box}, activity, m.width, m.padding, m.inset)
+	return frameChrome(m.frameless)(m.theme, m.variant, m.title, []string{top, box}, activity, m.width, m.padding, m.inset, m.hpad)
 }
 
 // truncateToWidth shortens s to at most w display columns (rune/width-safe, no
