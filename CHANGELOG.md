@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   host pane's edges; `--padding 0` already drops the blank row above the
   title. `HPad` in the dialog option structs (nil keeps the default).
 
+### Changed
+
+- A `--no-frame` dialog pads its bottom as it pads its top: `--padding`
+  blank rows under the hint as well as above the title, since the host
+  pane's edge, not a border line, now closes it. `--measure` grows by
+  that many rows. Bordered dialogs and `jobs --no-frame` are unchanged.
+
 ## [0.2.7] - 2026-11-28
 
 ### Added
