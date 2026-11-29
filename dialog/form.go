@@ -83,7 +83,9 @@ type formModel struct {
 	frameless bool
 	// hpad is the blank columns inside each side of the chrome (--hpad;
 	// frameHPad by default).
-	hpad      int
+	hpad int
+	// probing marks maxHeight's own renders, which must not pad (see render).
+	probing   bool
 	submitted bool
 	cancelled bool
 }
@@ -294,6 +296,7 @@ func (m formModel) maxHeight(width int) int {
 	// Value receiver: m is a local copy, so mutating m.width / m.focus to probe
 	// each focus state never leaks back to the caller — no save/restore needed.
 	m.width = width
+	m.probing = true
 	max := 0
 	for i := range m.fields {
 		m.focus = i
@@ -318,7 +321,21 @@ func (m formModel) render() string {
 		desc,
 		m.fields[m.focus].view(iW, true, frameBG),
 	}
-	return frameChrome(m.frameless)(m.theme, "default", m.title, body, m.hint(), m.width, m.padding, m.inset, m.hpad)
+	chrome := func() string {
+		return frameChrome(m.frameless)(m.theme, "default", m.title, body, m.hint(), m.width, m.padding, m.inset, m.hpad)
+	}
+	out := chrome()
+	if m.probing {
+		return out
+	}
+	// Pad a shorter field up to the tallest one, so the form keeps the
+	// height --measure reported whichever field has focus: a host's pane
+	// (and TROUPE_RESIZE_CMD) never shrinks on open nor grows on Tab.
+	if gap := m.maxHeight(m.width) - measureHeight(out); gap > 0 {
+		body[len(body)-1] += strings.Repeat("\n", gap)
+		out = chrome()
+	}
+	return out
 }
 
 func (m formModel) View() tea.View {

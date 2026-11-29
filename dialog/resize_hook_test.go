@@ -2,6 +2,8 @@ package dialog
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -135,7 +137,7 @@ func hookFormOptions(fields ...FormFieldSpec) FormOptions {
 }
 
 // shortTall is a form whose first field is shorter than its second (and so
-// than --measure).
+// than --measure, before the form pads it).
 func shortTall() FormOptions {
 	return hookFormOptions(
 		FormFieldSpec{Key: "folder", Type: "line", Prompt: "Folder"},
@@ -143,69 +145,112 @@ func shortTall() FormOptions {
 	)
 }
 
-// frameAt is the form's full-frame render and height with focus on field i.
-func frameAt(o FormOptions, i int) (string, int) {
-	m := buildFormModelFromSpecs(o)
-	m.width = o.Width
-	m.focus = i
-	h, _ := m.hookFrame()
-	return m.render(), h
+// growModel is a stand-in dialog whose frame height the test drives: '+'
+// adds a row, '-' removes one, Enter submits, other text is typed. A form
+// keeps one height whichever field has focus, so the hook's hold, re-fit and
+// startup paths are exercised through this instead.
+type growModel struct {
+	h, measure, width int
+	typed             string
+	frameless, done   bool
 }
 
-// TestResizeHookFormFocusChanges: a form launched at its --measure height
-// (the tallest field) reports its line field's shorter frame at startup,
-// the text field's taller frame when focus moves there, and the shorter one
-// again on the way back — each once, at once (no debounce), with the pane
-// width as %w.
-func TestResizeHookFormFocusChanges(t *testing.T) {
+func newGrow(h, measure int) growModel { return growModel{h: h, measure: measure} }
+
+func (g growModel) Init() tea.Cmd { return nil }
+
+func (g growModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		g.width = msg.Width
+	case tea.KeyPressMsg:
+		switch {
+		case msg.Code == '+':
+			g.h++
+		case msg.Code == '-':
+			g.h--
+		case msg.Code == tea.KeyEnter:
+			g.done = true
+		default:
+			g.typed += msg.Text
+		}
+	}
+	return g, nil
+}
+
+func (g growModel) render() string {
+	rows := make([]string, g.h)
+	rows[0] = fmt.Sprintf("h=%d typed=%q", g.h, g.typed)
+	return strings.Join(rows, "\n")
+}
+
+func (g growModel) View() tea.View        { return tea.NewView(g.render()) }
+func (g growModel) hookFrame() (int, int) { return g.h, g.width }
+func (g growModel) hookMeasure() int      { return g.measure }
+func (g growModel) hookDone() bool        { return g.done }
+func (g growModel) hookHolds() bool       { return !g.frameless }
+func (h *harness) grow() growModel        { return unwrapResizeHook(h.m).(growModel) }
+func keyMsg(r rune) tea.KeyPressMsg       { return tea.KeyPressMsg{Code: r, Text: string(r)} }
+
+var _ resizeHookTarget = growModel{}
+
+// TestResizeHookFormFocusNeverFires: a form is drawn at its --measure height
+// whichever field has focus, so opening it and moving between fields of
+// different heights never asks the host to resize.
+func TestResizeHookFormFocusNeverFires(t *testing.T) {
 	f := stubResizeHook(t)
 	o := shortTall()
-	_, lineH := frameAt(o, 0)
-	_, textH := frameAt(o, 1)
-	if lineH >= textH || MeasureForm(o) != textH {
-		t.Fatalf("fixture: lineH=%d textH=%d measure=%d, want line < text == measure", lineH, textH, MeasureForm(o))
-	}
-
 	h := newHarness(t, withResizeHook(buildFormModelFromSpecs(o), "rex resize %h %w"))
-	h.send(tea.WindowSizeMsg{Width: 64, Height: textH})
-	h.settle()
-	want := []hookCall{{lineH, 64}}
-	assertCalls(t, f.got(), want, "startup on the shorter first field")
+	h.send(tea.WindowSizeMsg{Width: 64, Height: MeasureForm(o)})
+	if h.view() == "" {
+		t.Fatal("first frame == measure must be drawn at once")
+	}
+	h.send(tea.KeyPressMsg{Code: tea.KeyTab}, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	h.settleAll()
+	assertCalls(t, f.got(), nil, "focus moves in a form")
+}
 
-	h.send(tea.KeyPressMsg{Code: tea.KeyTab})
-	h.settle()
-	want = append(want, hookCall{textH, 64})
-	assertCalls(t, f.got(), want, "focus moved to the taller text field")
+// TestResizeHookReportsHeightChanges: each change of the frame height is
+// reported once, at once (no debounce), with the pane width as %w; a key
+// that leaves the height alone never fires.
+func TestResizeHookReportsHeightChanges(t *testing.T) {
+	f := stubResizeHook(t)
+	h := newHarness(t, withResizeHook(newGrow(10, 10), "rex resize %h %w"))
+	h.send(tea.WindowSizeMsg{Width: 64, Height: 10})
+	h.settleAll()
+	assertCalls(t, f.got(), nil, "startup at the measured height")
 
-	h.send(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	h.send(keyMsg('+'))
 	h.settle()
-	want = append(want, hookCall{lineH, 64})
-	assertCalls(t, f.got(), want, "focus moved back to the line field")
+	want := []hookCall{{11, 64}}
+	assertCalls(t, f.got(), want, "taller")
 
-	// Stable: keys that don't change the height never fire.
-	h.send(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	h.send(keyMsg('-'))
+	h.settle()
+	want = append(want, hookCall{10, 64})
+	assertCalls(t, f.got(), want, "back")
+
+	h.send(keyMsg('x'))
 	h.settleAll()
 	assertCalls(t, f.got(), want, "stable height")
 }
 
-// TestResizeHookHoldsFrameUntilHookReturns: on a focus change to a taller
-// field, View keeps returning the previous frame while the hook blocks, and
-// the new one once it returns.
+// TestResizeHookHoldsFrameUntilHookReturns: on a height change View keeps
+// returning the previous frame while the hook blocks, and the new one once
+// it returns.
 func TestResizeHookHoldsFrameUntilHookReturns(t *testing.T) {
 	f := stubResizeHook(t)
-	o := shortTall()
-	h := newHarness(t, withResizeHook(buildFormModelFromSpecs(o), "x"))
-	h.send(tea.WindowSizeMsg{Width: 64, Height: 30})
-	h.settle()
+	h := newHarness(t, withResizeHook(newGrow(10, 10), "x"))
+	h.send(tea.WindowSizeMsg{Width: 64, Height: 10})
 	oldFrame := h.view()
 	if oldFrame == "" {
-		t.Fatal("first frame must be drawn once the startup fit returns")
+		t.Fatal("first frame must be drawn once the pane is sized")
 	}
 
 	f.block()
-	h.send(tea.KeyPressMsg{Code: tea.KeyTab})
-	if h.form().focus != 1 {
-		t.Fatal("the Tab must reach the model at once (only drawing is held)")
+	h.send(keyMsg('+'))
+	if h.grow().h != 11 {
+		t.Fatal("the key must reach the model at once (only drawing is held)")
 	}
 	if got := h.view(); got != oldFrame {
 		t.Fatalf("while the hook blocks View must hold the old frame, got:\n%s", got)
@@ -221,9 +266,8 @@ func TestResizeHookHoldsFrameUntilHookReturns(t *testing.T) {
 
 	f.release()
 	h.settle()
-	newFrame, _ := frameAt(o, 1)
-	if got := h.view(); got != newFrame {
-		t.Fatalf("after the hook returned View must show the new frame:\ngot:\n%s\nwant:\n%s", got, newFrame)
+	if got, want := h.view(), h.grow().render(); got != want {
+		t.Fatalf("after the hook returned View must show the new frame:\ngot:\n%s\nwant:\n%s", got, want)
 	}
 }
 
@@ -231,22 +275,19 @@ func TestResizeHookHoldsFrameUntilHookReturns(t *testing.T) {
 // after resizeHoldTimeout.
 func TestResizeHookHoldTimeout(t *testing.T) {
 	f := stubResizeHook(t)
-	o := shortTall()
-	h := newHarness(t, withResizeHook(buildFormModelFromSpecs(o), "x"))
-	h.send(tea.WindowSizeMsg{Width: 64, Height: 30})
-	h.settle()
+	h := newHarness(t, withResizeHook(newGrow(10, 10), "x"))
+	h.send(tea.WindowSizeMsg{Width: 64, Height: 10})
 	oldFrame := h.view()
 	resizeHoldTimeout = 30 * time.Millisecond // only this hold times out
 
 	f.block()
 	t.Cleanup(f.release)
-	h.send(tea.KeyPressMsg{Code: tea.KeyTab})
+	h.send(keyMsg('+'))
 	if h.view() != oldFrame {
-		t.Fatal("hold must start on the focus change")
+		t.Fatal("hold must start on the height change")
 	}
 	h.settle() // the timer's message: the hook is still blocked
-	newFrame, _ := frameAt(o, 1)
-	if h.view() != newFrame {
+	if h.view() != h.grow().render() {
 		t.Fatal("after the timeout View must show the new frame")
 	}
 }
@@ -255,13 +296,11 @@ func TestResizeHookHoldTimeout(t *testing.T) {
 func TestResizeHookHookErrorReleases(t *testing.T) {
 	f := stubResizeHook(t)
 	f.err = errors.New("boom")
-	o := shortTall()
-	h := newHarness(t, withResizeHook(buildFormModelFromSpecs(o), "x"))
-	h.send(tea.WindowSizeMsg{Width: 64, Height: 30})
+	h := newHarness(t, withResizeHook(newGrow(10, 10), "x"))
+	h.send(tea.WindowSizeMsg{Width: 64, Height: 10})
+	h.send(keyMsg('+'))
 	h.settle()
-	h.send(tea.KeyPressMsg{Code: tea.KeyTab})
-	h.settle()
-	if newFrame, _ := frameAt(o, 1); h.view() != newFrame {
+	if h.view() != h.grow().render() {
 		t.Fatal("a failed hook must still release the hold")
 	}
 }
@@ -272,58 +311,54 @@ func TestResizeHookHookErrorReleases(t *testing.T) {
 // typed text is shown afterwards.
 func TestResizeHookKeysDuringHoldNotLost(t *testing.T) {
 	f := stubResizeHook(t)
-	o := shortTall()
-	_, lineH := frameAt(o, 0)
-	_, textH := frameAt(o, 1)
-	h := newHarness(t, withResizeHook(buildFormModelFromSpecs(o), "x"))
-	h.send(tea.WindowSizeMsg{Width: 64, Height: 30})
-	h.settle()
+	h := newHarness(t, withResizeHook(newGrow(10, 10), "x"))
+	h.send(tea.WindowSizeMsg{Width: 64, Height: 10})
 	oldFrame := h.view()
 
 	f.block()
-	h.send(tea.KeyPressMsg{Code: tea.KeyTab}) // hold #1: to the text field
-	h.send(tea.KeyPressMsg{Code: 'h', Text: "h"}, tea.KeyPressMsg{Code: 'i', Text: "i"})
-	if got := h.form().fields[1].value(); got != "hi" {
+	h.send(keyMsg('+')) // hold #1: taller
+	h.send(keyMsg('h'), keyMsg('i'))
+	if got := h.grow().typed; got != "hi" {
 		t.Fatalf("keys during the hold reached the model as %q, want %q", got, "hi")
 	}
-	h.send(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}) // back: height moves again
-	h.send(tea.KeyPressMsg{Code: 'z', Text: "z"})
+	h.send(keyMsg('-')) // back: height moves again
+	h.send(keyMsg('z'))
 	if h.view() != oldFrame {
 		t.Fatal("still held: View must show the frame from before the hold")
 	}
 
 	f.release()
 	h.settleAll()
-	assertCalls(t, f.got(), []hookCall{{lineH, 64}, {textH, 64}, {lineH, 64}}, "re-fit after keys moved the height")
-	fm := h.form()
-	if fm.fields[1].value() != "hi" || fm.fields[0].value() != "z" {
-		t.Fatalf("typed text lost: folder=%q prompt=%q", fm.fields[0].value(), fm.fields[1].value())
+	assertCalls(t, f.got(), []hookCall{{11, 64}, {10, 64}}, "re-fit after keys moved the height")
+	g := h.grow()
+	if g.typed != "hiz" {
+		t.Fatalf("typed text lost: %q", g.typed)
 	}
-	if h.view() != fm.render() {
+	if h.view() != g.render() {
 		t.Fatal("after the hold View must show the current state")
 	}
 }
 
 // TestResizeHookStartupBlankUntilFit: nothing is drawn before the first
-// WindowSizeMsg, nor while the startup fit runs; the first frame appears
-// once the fit returns.
+// WindowSizeMsg, nor while the startup fit runs (a first frame off the
+// --measure height); the first frame appears once the fit returns.
 func TestResizeHookStartupBlankUntilFit(t *testing.T) {
 	f := stubResizeHook(t)
-	o := shortTall()
-	h := newHarness(t, withResizeHook(buildFormModelFromSpecs(o), "x"))
+	h := newHarness(t, withResizeHook(newGrow(8, 10), "x"))
 	if h.view() != "" {
 		t.Fatal("before the first WindowSizeMsg nothing must be drawn")
 	}
 	f.block()
-	h.send(tea.WindowSizeMsg{Width: 64, Height: 30})
+	h.send(tea.WindowSizeMsg{Width: 64, Height: 10})
 	if h.view() != "" {
 		t.Fatal("while the startup fit runs nothing must be drawn")
 	}
 	f.release()
 	h.settle()
-	if first, _ := frameAt(o, 0); h.view() != first {
+	if h.view() != h.grow().render() {
 		t.Fatal("after the startup fit the first frame must be drawn")
 	}
+	assertCalls(t, f.got(), []hookCall{{8, 64}}, "startup fit")
 }
 
 // TestResizeHookNoFireWhenFirstFrameMatchesMeasure: a first frame already
@@ -337,7 +372,7 @@ func TestResizeHookNoFireWhenFirstFrameMatchesMeasure(t *testing.T) {
 	)
 	h := newHarness(t, withResizeHook(buildFormModelFromSpecs(o), "x"))
 	h.send(tea.WindowSizeMsg{Width: 64, Height: 30})
-	if first, _ := frameAt(o, 0); h.view() != first {
+	if h.view() != h.form().render() {
 		t.Fatal("first frame == measure must be drawn at once")
 	}
 	h.settleAll()
@@ -367,26 +402,26 @@ func TestResizeHookNoEnvNeverWraps(t *testing.T) {
 // no hook fires afterwards.
 func TestResizeHookNotAfterSubmit(t *testing.T) {
 	f := stubResizeHook(t)
-	o := hookFormOptions(
-		FormFieldSpec{Key: "prompt", Type: "text", Height: 6, Value: "x"},
-		FormFieldSpec{Key: "folder", Type: "line", Value: "y"},
-	)
-	_, lineH := frameAt(o, 1)
-	h := newHarness(t, withResizeHook(buildFormModelFromSpecs(o), "x"))
-	h.send(tea.WindowSizeMsg{Width: 64, Height: 30})
+	h := newHarness(t, withResizeHook(newGrow(10, 10), "x"))
+	h.send(tea.WindowSizeMsg{Width: 64, Height: 10})
 	f.block()
 	t.Cleanup(f.release)
-	h.send(tea.KeyPressMsg{Code: tea.KeyTab}) // holds (line field is shorter)
+	h.send(keyMsg('+')) // holds
 	h.send(tea.KeyPressMsg{Code: tea.KeyEnter})
-	fm := h.form()
-	if !fm.submitted {
-		t.Fatal("fixture: Enter on the filled form must submit")
+	g := h.grow()
+	if !g.done {
+		t.Fatal("fixture: Enter must submit")
 	}
-	if h.view() != fm.render() {
+	if h.view() != g.render() {
 		t.Fatal("submit must release the hold")
 	}
-	h.send(tea.WindowSizeMsg{Width: 20, Height: 30})
-	assertCalls(t, f.got(), []hookCall{{lineH, 64}}, "after submit")
+	h.send(tea.WindowSizeMsg{Width: 20, Height: 30}, keyMsg('+'))
+	// The held hook runs in its own goroutine: wait for its call to land.
+	for end := time.Now().Add(time.Second); len(f.got()) == 0 && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond) // and give a stray second call time to show
+	assertCalls(t, f.got(), []hookCall{{11, 64}}, "after submit")
 }
 
 // TestResizeHookNotAfterCancel: same for a cancelled single-field dialog.
@@ -413,27 +448,25 @@ func assertCalls(t *testing.T, got, want []hookCall, when string) {
 }
 
 // TestResizeHookFramelessDrawsAtOnce: with --no-frame nothing is held — the
-// startup frame and the new focus state are drawn while the hook still
-// blocks — but the hook still runs one at a time: a change made while one is
-// in flight is reported, at the newest height, once it returns.
+// startup frame and a new height are drawn while the hook still blocks —
+// but the hook still runs one at a time: a change made while one is in
+// flight is reported, at the newest height, once it returns.
 func TestResizeHookFramelessDrawsAtOnce(t *testing.T) {
 	f := stubResizeHook(t)
-	o := shortTall()
-	o.Frameless = true
-	_, lineH := frameAt(o, 0)
-	_, textH := frameAt(o, 1)
-	h := newHarness(t, withResizeHook(buildFormModelFromSpecs(o), "x"))
+	g := newGrow(8, 10)
+	g.frameless = true
+	h := newHarness(t, withResizeHook(g, "x"))
 
 	f.block()
-	h.send(tea.WindowSizeMsg{Width: 64, Height: textH})
-	if first, _ := frameAt(o, 0); h.view() != first {
+	h.send(tea.WindowSizeMsg{Width: 64, Height: 10})
+	if h.view() != h.grow().render() {
 		t.Fatal("frameless: the first frame must be drawn while the startup fit runs")
 	}
-	h.send(tea.KeyPressMsg{Code: tea.KeyTab})
-	if second, _ := frameAt(o, 1); h.view() != second {
-		t.Fatal("frameless: the new focus state must be drawn while the hook blocks")
+	h.send(keyMsg('+'))
+	if h.view() != h.grow().render() {
+		t.Fatal("frameless: the new height must be drawn while the hook blocks")
 	}
 	f.release()
 	h.settleAll()
-	assertCalls(t, f.got(), []hookCall{{lineH, 64}, {textH, 64}}, "frameless: serialised, newest height after the in-flight one")
+	assertCalls(t, f.got(), []hookCall{{8, 64}, {9, 64}}, "frameless: serialised, newest height after the in-flight one")
 }

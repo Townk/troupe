@@ -10,11 +10,11 @@ import (
 
 // This file wires the TROUPE_RESIZE_CMD live re-fit hook (the same contract
 // `troupe jobs --follow` honours, see internal/resizehook) into the dialog
-// widgets. A dialog's frame height can change while it runs — a form's
-// fields each have their own height, and the host float is sized once from
-// --measure (the tallest field) — so a host that can resize its pane live
-// passes a hook template and the dialog reports every height change through
-// it. The hook is a transparent wrapper model: an empty template (the
+// widgets. A dialog's frame height can change while it runs — a prompt
+// re-wrapping at a new width, say; a form does not, since it pads every
+// field to the --measure height (the tallest field) — so a host that can
+// resize its pane live passes a hook template and the dialog reports every
+// height change through it. The hook is a transparent wrapper model: an empty template (the
 // default) never wraps anything, so behaviour without the env var is
 // byte-for-byte unchanged.
 //
@@ -31,8 +31,8 @@ import (
 //  3. releases the hold when the hook returns, fails, or resizeHoldTimeout
 //     elapses, whichever comes first, and View shows the current state.
 //
-// There is no debounce: state-driven changes (a focus move, a submitted
-// key) are discrete, so each one fires at once.
+// There is no debounce: state-driven changes (a submitted key) are
+// discrete, so each one fires at once.
 //
 // Messages during a hold — keys included — are applied to the dialog model
 // as usual (nothing is queued, so nothing can be lost or reordered); only

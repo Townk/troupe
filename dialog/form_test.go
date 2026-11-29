@@ -120,6 +120,8 @@ func TestFormMaxHeightIsTallestField(t *testing.T) {
 	}, 1, 1)
 	m.width = w
 
+	// Raw (unpadded) renders, as maxHeight probes them.
+	m.probing = true
 	// Render with focus=0 (line field).
 	h0 := measureHeight(m.render())
 
@@ -221,5 +223,27 @@ func TestFormHintUsesNewEscGlyph(t *testing.T) {
 	}
 	if strings.Contains(h, "⎋") {
 		t.Fatalf("form hint must not use ⎋ glyph: %q", h)
+	}
+}
+
+// A form shows one field at a time; every focus state must render at the
+// tallest field's height, so a host sized by --measure (and a resize hook
+// following the render) never shrinks or grows the pane on open or on Tab.
+func TestFormHeightStableAcrossFocus(t *testing.T) {
+	for _, frameless := range []bool{false, true} {
+		m := newFormModel(defaultTheme(), "Setup", []formField{
+			{"a", "line", "First", ""},
+			{"b", "choose", "Options", "yes\x1dno"},
+			{"c", "text", "Long", ""},
+		}, 1, 1)
+		m.frameless = frameless
+		m.width = 60
+		want := m.maxHeight(60)
+		for i := range m.fields {
+			m.focus = i
+			if h := measureHeight(m.render()); h != want {
+				t.Fatalf("frameless=%v focus %d: height %d, want %d", frameless, i, h, want)
+			}
+		}
 	}
 }

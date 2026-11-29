@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   host pane's edges; `--padding 0` already drops the blank row above the
   title. `HPad` in the dialog option structs (nil keeps the default).
 
+### Changed
+
+- `form` keeps one height whichever field has focus: a shorter field is
+  padded to the tallest one, the height `--measure` prints. A host sized
+  from `--measure` no longer gets a `TROUPE_RESIZE_CMD` call when the form
+  opens on a short field or when Tab moves between fields, so the pane no
+  longer shrinks and grows under the user.
+
 ## [0.2.7] - 2026-11-28
 
 ### Added
