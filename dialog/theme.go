@@ -16,6 +16,7 @@ type Theme struct {
 	Danger      string // danger variant
 	Warning     string // warning variant
 	Base        string // dark fg on warning's focused button
+	Surface     string // the dialog's background (frame fill, every span on it)
 	Text        string // body text
 	Muted       string // hint words / comment
 	Rule        string // title rule, scroll track
@@ -36,6 +37,7 @@ func defaultTheme() Theme {
 		Danger:      "#ff5555",
 		Warning:     "#e5bf7b",
 		Base:        theme.Base,
+		Surface:     theme.Mantle,
 		Text:        theme.Text,
 		Muted:       theme.Overlay0,
 		Rule:        theme.Surface0,
@@ -59,6 +61,7 @@ func registerThemeFlags(fs *flag.FlagSet) *Theme {
 	fs.StringVar(&t.Danger, "theme-danger", t.Danger, "danger variant color (hex)")
 	fs.StringVar(&t.Warning, "theme-warning", t.Warning, "warning variant color (hex)")
 	fs.StringVar(&t.Base, "theme-base", t.Base, "dark fg for warning focused button (hex)")
+	fs.StringVar(&t.Surface, "theme-surface", t.Surface, "dialog background (hex)")
 	fs.StringVar(&t.Text, "theme-text", t.Text, "body text color (hex)")
 	fs.StringVar(&t.Muted, "theme-muted", t.Muted, "hint words / comment color (hex)")
 	fs.StringVar(&t.Rule, "theme-rule", t.Rule, "title rule / scroll track color (hex)")
@@ -95,7 +98,7 @@ func (t Theme) titleColor(variant string) string {
 }
 
 // promptStyle is the style every dialog prompt/description section must use:
-// the theme's body-text foreground on the dialog's Mantle background. A
+// the theme's body-text foreground on the dialog's Surface background. A
 // foreground-only style (no Background) emits a bare SGR reset after its
 // content, which drops those cells to the terminal's default background
 // instead of the enclosing frame's Mantle fill — renderFrame's own
@@ -105,18 +108,13 @@ func (t Theme) titleColor(variant string) string {
 func promptStyle(t Theme) lipgloss.Style {
 	return lipgloss.NewStyle().
 		Foreground(lipgloss.Color(t.Text)).
-		Background(lipgloss.Color(theme.Mantle))
+		Background(lipgloss.Color(t.Surface))
 }
 
-// hintFrameBG is the background hint segments paint on inside a frame, so their
-// per-segment SGR resets don't drop to the terminal default (the same bleed
-// promptStyle prevents for the prompt body). The inline/unframed layout passes
-// "" instead — it composites on the terminal background, not Mantle.
-const hintFrameBG = theme.Mantle
-
 // hintKW returns the key (accelerator) and word (description) styles for a hint
-// line. When bg is non-empty the styles paint on it; pass hintFrameBG inside a
-// frame and "" for the inline layout.
+// line. When bg is non-empty the styles paint on it; pass the theme's Surface
+// inside a frame (so per-segment SGR resets don't drop to the terminal
+// default) and "" for the inline layout.
 func hintKW(t Theme, bg string) (key, word lipgloss.Style) {
 	key = lipgloss.NewStyle().Foreground(lipgloss.Color(t.Key))
 	word = lipgloss.NewStyle().Foreground(lipgloss.Color(t.Muted))

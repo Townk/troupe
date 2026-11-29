@@ -18,8 +18,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/clipperhouse/displaywidth"
-
-	"github.com/Townk/troupe/theme"
 )
 
 const promptIcon = "❯"
@@ -255,7 +253,7 @@ func (m model) render() string {
 	// type-specific accelerators); text/line fields have none, so the generic
 	// submit/newline/cancel hint applies. This makes the embeddable Ask render the
 	// correct hint per type while the standalone text/line path is unchanged.
-	hintBG := hintFrameBG
+	hintBG := m.theme.Surface
 	if m.inline {
 		hintBG = ""
 	}
@@ -282,7 +280,7 @@ func (m model) render() string {
 	if prompt != "" {
 		sections = append(sections, prompt)
 	}
-	sections = append(sections, m.fld.view(iW, true, theme.Mantle))
+	sections = append(sections, m.fld.view(iW, true, m.theme.Surface))
 	return frameChrome(m.frameless)(m.theme, m.variant, m.title, sections, hint, m.width, m.padding, m.inset, m.hpad)
 }
 
@@ -379,7 +377,7 @@ func (m model) renderThinking() string {
 	if m.inline {
 		iW = inlineBoxWidth
 	}
-	frameBG := theme.Mantle
+	frameBG := m.theme.Surface
 	if m.inline {
 		frameBG = ""
 	}

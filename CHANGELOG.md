@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (default 2, unchanged). With `--no-frame --hpad 0` the content meets the
   host pane's edges; `--padding 0` already drops the blank row above the
   title. `HPad` in the dialog option structs (nil keeps the default).
+- `--theme-surface <hex>` (and `TROUPE_THEME_SURFACE`): the dialog's
+  background — the frame fill and every span painted on it. It was always
+  the built-in Mantle (#181825); that stays the default. `Surface` in
+  `dialog.Theme`. The `jobs` dashboard keeps Mantle.
 
 ### Changed
 

@@ -52,6 +52,7 @@ var themeFields = []themeField{
 	{"theme-danger", "danger variant color (hex)", func(t *dialog.Theme) *string { return &t.Danger }},
 	{"theme-warning", "warning variant color (hex)", func(t *dialog.Theme) *string { return &t.Warning }},
 	{"theme-base", "dark fg for warning focused button (hex)", func(t *dialog.Theme) *string { return &t.Base }},
+	{"theme-surface", "dialog background (hex)", func(t *dialog.Theme) *string { return &t.Surface }},
 	{"theme-text", "body text color (hex)", func(t *dialog.Theme) *string { return &t.Text }},
 	{"theme-muted", "hint words / comment color (hex)", func(t *dialog.Theme) *string { return &t.Muted }},
 	{"theme-rule", "title rule / scroll track color (hex)", func(t *dialog.Theme) *string { return &t.Rule }},

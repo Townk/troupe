@@ -4,8 +4,6 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-
-	"github.com/Townk/troupe/theme"
 )
 
 const (
@@ -52,8 +50,8 @@ func renderFrameH(t Theme, variant, title string, body []string, hint string, wi
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(lipgloss.Color(t.variantColor(variant))).
-		Background(lipgloss.Color(theme.Mantle)).
-		BorderBackground(lipgloss.Color(theme.Mantle)).
+		Background(lipgloss.Color(t.Surface)).
+		BorderBackground(lipgloss.Color(t.Surface)).
 		// Top padding only: the hint sits directly above the bottom border (no
 		// trailing blank line between the hint row and the closing ╰──╯).
 		Padding(padding, hpad, 0, hpad).
@@ -100,7 +98,7 @@ func renderFramelessH(t Theme, variant, title string, body []string, hint string
 	rows = append(rows, hint)
 
 	return lipgloss.NewStyle().
-		Background(lipgloss.Color(theme.Mantle)).
+		Background(lipgloss.Color(t.Surface)).
 		// Top padding only, same as renderFrame: the hint sits directly on
 		// the pane's last content row (no trailing blank line), and no
 		// border chrome for the host's own pane border to double up with.

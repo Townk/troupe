@@ -7,8 +7,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-
-	"github.com/Townk/troupe/theme"
 )
 
 // formField is a parsed entry from the US/RS form spec.
@@ -279,7 +277,7 @@ func (m formModel) tabRow(frameBG string) string {
 
 // hint returns the keyboard hint line for the form.
 func (m formModel) hint() string {
-	key, word := hintKW(m.theme, hintFrameBG)
+	key, word := hintKW(m.theme, m.theme.Surface)
 	sep := word.Render(" · ")
 	return strings.Join([]string{
 		KeyHint(key, word, "field", "⇄"),
@@ -314,7 +312,7 @@ func (m formModel) render() string {
 	// Mantle background via the field.view contract — the tab row, the description
 	// (promptStyle is Text-on-Mantle), and the focused field's own view — so none
 	// bleeds the terminal default (see field.view's contract note).
-	const frameBG = theme.Mantle
+	frameBG := m.theme.Surface
 	desc := promptStyle(m.theme).Render(m.specs[m.focus].label)
 	body := []string{
 		m.tabRow(frameBG),

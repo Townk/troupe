@@ -37,6 +37,7 @@ _troupe_cmd_confirm() {
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
     '--theme-warning[warning variant color (hex) (env TROUPE_THEME_WARNING, falls back to ASK_THEME_WARNING)]:hex:' \
     '--theme-base[dark fg for warning focused button (hex) (env TROUPE_THEME_BASE, falls back to ASK_THEME_BASE)]:hex:' \
+    '--theme-surface[dialog background (hex) (env TROUPE_THEME_SURFACE, falls back to ASK_THEME_SURFACE)]:hex:' \
     '--theme-text[body text color (hex) (env TROUPE_THEME_TEXT, falls back to ASK_THEME_TEXT)]:hex:' \
     '--theme-muted[hint words / comment color (hex) (env TROUPE_THEME_MUTED, falls back to ASK_THEME_MUTED)]:hex:' \
     '--theme-rule[title rule / scroll track color (hex) (env TROUPE_THEME_RULE, falls back to ASK_THEME_RULE)]:hex:' \
@@ -68,6 +69,7 @@ _troupe_cmd_line() {
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
     '--theme-warning[warning variant color (hex) (env TROUPE_THEME_WARNING, falls back to ASK_THEME_WARNING)]:hex:' \
     '--theme-base[dark fg for warning focused button (hex) (env TROUPE_THEME_BASE, falls back to ASK_THEME_BASE)]:hex:' \
+    '--theme-surface[dialog background (hex) (env TROUPE_THEME_SURFACE, falls back to ASK_THEME_SURFACE)]:hex:' \
     '--theme-text[body text color (hex) (env TROUPE_THEME_TEXT, falls back to ASK_THEME_TEXT)]:hex:' \
     '--theme-muted[hint words / comment color (hex) (env TROUPE_THEME_MUTED, falls back to ASK_THEME_MUTED)]:hex:' \
     '--theme-rule[title rule / scroll track color (hex) (env TROUPE_THEME_RULE, falls back to ASK_THEME_RULE)]:hex:' \
@@ -99,6 +101,7 @@ _troupe_cmd_text() {
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
     '--theme-warning[warning variant color (hex) (env TROUPE_THEME_WARNING, falls back to ASK_THEME_WARNING)]:hex:' \
     '--theme-base[dark fg for warning focused button (hex) (env TROUPE_THEME_BASE, falls back to ASK_THEME_BASE)]:hex:' \
+    '--theme-surface[dialog background (hex) (env TROUPE_THEME_SURFACE, falls back to ASK_THEME_SURFACE)]:hex:' \
     '--theme-text[body text color (hex) (env TROUPE_THEME_TEXT, falls back to ASK_THEME_TEXT)]:hex:' \
     '--theme-muted[hint words / comment color (hex) (env TROUPE_THEME_MUTED, falls back to ASK_THEME_MUTED)]:hex:' \
     '--theme-rule[title rule / scroll track color (hex) (env TROUPE_THEME_RULE, falls back to ASK_THEME_RULE)]:hex:' \
@@ -130,6 +133,7 @@ _troupe_cmd_choose() {
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
     '--theme-warning[warning variant color (hex) (env TROUPE_THEME_WARNING, falls back to ASK_THEME_WARNING)]:hex:' \
     '--theme-base[dark fg for warning focused button (hex) (env TROUPE_THEME_BASE, falls back to ASK_THEME_BASE)]:hex:' \
+    '--theme-surface[dialog background (hex) (env TROUPE_THEME_SURFACE, falls back to ASK_THEME_SURFACE)]:hex:' \
     '--theme-text[body text color (hex) (env TROUPE_THEME_TEXT, falls back to ASK_THEME_TEXT)]:hex:' \
     '--theme-muted[hint words / comment color (hex) (env TROUPE_THEME_MUTED, falls back to ASK_THEME_MUTED)]:hex:' \
     '--theme-rule[title rule / scroll track color (hex) (env TROUPE_THEME_RULE, falls back to ASK_THEME_RULE)]:hex:' \
@@ -159,6 +163,7 @@ _troupe_cmd_form() {
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
     '--theme-warning[warning variant color (hex) (env TROUPE_THEME_WARNING, falls back to ASK_THEME_WARNING)]:hex:' \
     '--theme-base[dark fg for warning focused button (hex) (env TROUPE_THEME_BASE, falls back to ASK_THEME_BASE)]:hex:' \
+    '--theme-surface[dialog background (hex) (env TROUPE_THEME_SURFACE, falls back to ASK_THEME_SURFACE)]:hex:' \
     '--theme-text[body text color (hex) (env TROUPE_THEME_TEXT, falls back to ASK_THEME_TEXT)]:hex:' \
     '--theme-muted[hint words / comment color (hex) (env TROUPE_THEME_MUTED, falls back to ASK_THEME_MUTED)]:hex:' \
     '--theme-rule[title rule / scroll track color (hex) (env TROUPE_THEME_RULE, falls back to ASK_THEME_RULE)]:hex:' \
@@ -188,6 +193,7 @@ _troupe_cmd_jobs() {
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
     '--theme-warning[warning variant color (hex) (env TROUPE_THEME_WARNING, falls back to ASK_THEME_WARNING)]:hex:' \
     '--theme-base[dark fg for warning focused button (hex) (env TROUPE_THEME_BASE, falls back to ASK_THEME_BASE)]:hex:' \
+    '--theme-surface[dialog background (hex) (env TROUPE_THEME_SURFACE, falls back to ASK_THEME_SURFACE)]:hex:' \
     '--theme-text[body text color (hex) (env TROUPE_THEME_TEXT, falls back to ASK_THEME_TEXT)]:hex:' \
     '--theme-muted[hint words / comment color (hex) (env TROUPE_THEME_MUTED, falls back to ASK_THEME_MUTED)]:hex:' \
     '--theme-rule[title rule / scroll track color (hex) (env TROUPE_THEME_RULE, falls back to ASK_THEME_RULE)]:hex:' \
@@ -224,6 +230,7 @@ _troupe_cmd_frame() {
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
     '--theme-warning[warning variant color (hex) (env TROUPE_THEME_WARNING, falls back to ASK_THEME_WARNING)]:hex:' \
     '--theme-base[dark fg for warning focused button (hex) (env TROUPE_THEME_BASE, falls back to ASK_THEME_BASE)]:hex:' \
+    '--theme-surface[dialog background (hex) (env TROUPE_THEME_SURFACE, falls back to ASK_THEME_SURFACE)]:hex:' \
     '--theme-text[body text color (hex) (env TROUPE_THEME_TEXT, falls back to ASK_THEME_TEXT)]:hex:' \
     '--theme-muted[hint words / comment color (hex) (env TROUPE_THEME_MUTED, falls back to ASK_THEME_MUTED)]:hex:' \
     '--theme-rule[title rule / scroll track color (hex) (env TROUPE_THEME_RULE, falls back to ASK_THEME_RULE)]:hex:' \
@@ -245,6 +252,7 @@ _troupe_cmd_input() {
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
     '--theme-warning[warning variant color (hex) (env TROUPE_THEME_WARNING, falls back to ASK_THEME_WARNING)]:hex:' \
     '--theme-base[dark fg for warning focused button (hex) (env TROUPE_THEME_BASE, falls back to ASK_THEME_BASE)]:hex:' \
+    '--theme-surface[dialog background (hex) (env TROUPE_THEME_SURFACE, falls back to ASK_THEME_SURFACE)]:hex:' \
     '--theme-text[body text color (hex) (env TROUPE_THEME_TEXT, falls back to ASK_THEME_TEXT)]:hex:' \
     '--theme-muted[hint words / comment color (hex) (env TROUPE_THEME_MUTED, falls back to ASK_THEME_MUTED)]:hex:' \
     '--theme-rule[title rule / scroll track color (hex) (env TROUPE_THEME_RULE, falls back to ASK_THEME_RULE)]:hex:' \
@@ -272,6 +280,7 @@ _troupe_cmd_timeline() {
     '--theme-danger[danger variant color (hex) (env TROUPE_THEME_DANGER, falls back to ASK_THEME_DANGER)]:hex:' \
     '--theme-warning[warning variant color (hex) (env TROUPE_THEME_WARNING, falls back to ASK_THEME_WARNING)]:hex:' \
     '--theme-base[dark fg for warning focused button (hex) (env TROUPE_THEME_BASE, falls back to ASK_THEME_BASE)]:hex:' \
+    '--theme-surface[dialog background (hex) (env TROUPE_THEME_SURFACE, falls back to ASK_THEME_SURFACE)]:hex:' \
     '--theme-text[body text color (hex) (env TROUPE_THEME_TEXT, falls back to ASK_THEME_TEXT)]:hex:' \
     '--theme-muted[hint words / comment color (hex) (env TROUPE_THEME_MUTED, falls back to ASK_THEME_MUTED)]:hex:' \
     '--theme-rule[title rule / scroll track color (hex) (env TROUPE_THEME_RULE, falls back to ASK_THEME_RULE)]:hex:' \
