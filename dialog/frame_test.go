@@ -100,15 +100,14 @@ func TestRenderFramePaddingRows(t *testing.T) {
 }
 
 // TestFramelessFormHasNoBorder: --no-frame drops the rounded border's two
-// rows and two columns, and pads the bottom as the top (--padding rows); the
-// content gains the two border cells of width.
+// rows and two columns; the content gains the two border cells of width.
 func TestFramelessFormHasNoBorder(t *testing.T) {
 	o := FormOptions{Theme: defaultTheme(), Title: "New agent", Padding: 1, Inset: 1, Width: 54,
 		Fields: []FormFieldSpec{{Key: "folder", Type: "line", Prompt: "Folder"}}}
 	framed := MeasureForm(o)
 	o.Frameless = true
-	if got := MeasureForm(o); got != framed-2+o.Padding {
-		t.Fatalf("frameless height = %d, want framed %d − 2 + padding %d", got, framed, o.Padding)
+	if got := MeasureForm(o); got != framed-2 {
+		t.Fatalf("frameless height = %d, want framed %d − 2", got, framed)
 	}
 	m := buildFormModelFromSpecs(o)
 	m.width = o.Width
@@ -131,14 +130,14 @@ func TestFramelessFormHasNoBorder(t *testing.T) {
 }
 
 // TestFramelessLineAndConfirmMeasure: the single-field dialogs lose the same
-// two border rows and gain the bottom padding row.
+// two border rows.
 func TestFramelessLineAndConfirmMeasure(t *testing.T) {
 	l := LineOptions{Theme: defaultTheme(), Title: "Rename", Prompt: "New name", Padding: 1, Inset: 1, Width: 54}
 	c := ConfirmOptions{Theme: defaultTheme(), Title: "Stop agent", Prompt: "Stop it?", Padding: 1, Inset: 1, Width: 54}
 	lf, cf := MeasureLine(l), MeasureConfirm(c)
 	l.Frameless, c.Frameless = true, true
-	if MeasureLine(l) != lf-1 || MeasureConfirm(c) != cf-1 {
-		t.Fatalf("frameless line/confirm = %d/%d, want %d/%d", MeasureLine(l), MeasureConfirm(c), lf-1, cf-1)
+	if MeasureLine(l) != lf-2 || MeasureConfirm(c) != cf-2 {
+		t.Fatalf("frameless line/confirm = %d/%d, want %d/%d", MeasureLine(l), MeasureConfirm(c), lf-2, cf-2)
 	}
 }
 
@@ -165,22 +164,5 @@ func TestHPadZeroFrameless(t *testing.T) {
 	def.HPad = nil
 	if d := buildFormModelFromSpecs(def); chromeInnerW(54, true, d.hpad) != 54-2*frameHPad {
 		t.Fatal("nil HPad must keep the default padding")
-	}
-}
-
-// TestFramelessPadsBottomLikeTop: a borderless dialog has as many blank rows
-// under the hint as above the title; the bordered one keeps none under it.
-func TestFramelessPadsBottomLikeTop(t *testing.T) {
-	two := 2
-	o := LineOptions{Theme: defaultTheme(), Title: "Rename", Prompt: "New name", Padding: 1, Inset: 1, Width: 54, Frameless: true, HPad: &two}
-	m := newInputModel(o.Theme, "default", o.Title, o.Prompt, "", "", 1, o.Padding, o.Inset, true, "")
-	m.frameless, m.hpad, m.width = true, 2, o.Width
-	m.resize()
-	lines := strings.Split(strip(m.render()), "\n")
-	if strings.TrimSpace(lines[0]) != "" || strings.TrimSpace(lines[len(lines)-1]) != "" {
-		t.Fatalf("want one blank row at the top and at the bottom:\n%s", strings.Join(lines, "\n"))
-	}
-	if !strings.Contains(lines[1], "▓▓▓ Rename") || strings.TrimSpace(lines[len(lines)-2]) == "" {
-		t.Fatalf("title must follow the top row and the hint precede the bottom one:\n%s", strings.Join(lines, "\n"))
 	}
 }

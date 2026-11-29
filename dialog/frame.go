@@ -69,13 +69,12 @@ func renderFrameH(t Theme, variant, title string, body []string, hint string, wi
 // content width: only the horizontal padding is subtracted, not frameBorder
 // (contrast renderFrame's innerW, which subtracts both).
 func renderFrameless(t Theme, variant, title string, body []string, hint string, width, padding, inset int) string {
-	return renderFramelessH(t, variant, title, body, hint, width, padding, inset, frameHPad, 0)
+	return renderFramelessH(t, variant, title, body, hint, width, padding, inset, frameHPad)
 }
 
 // renderFramelessH is renderFrameless with hpad blank columns on each side
-// instead of frameHPad (0: the content meets the host pane's edges), and
-// bottom blank rows under the hint.
-func renderFramelessH(t Theme, variant, title string, body []string, hint string, width, padding, inset, hpad, bottom int) string {
+// instead of frameHPad (0: the content meets the host pane's edges).
+func renderFramelessH(t Theme, variant, title string, body []string, hint string, width, padding, inset, hpad int) string {
 	innerW := width - 2*hpad
 	if innerW < 1 {
 		innerW = 1
@@ -102,10 +101,10 @@ func renderFramelessH(t Theme, variant, title string, body []string, hint string
 
 	return lipgloss.NewStyle().
 		Background(lipgloss.Color(theme.Mantle)).
-		// Top padding, plus `bottom` rows under the hint (0 for jobs, whose
-		// hint sits on the pane's last row as in renderFrame); no border
-		// chrome for the host's own pane border to double up with.
-		Padding(padding, hpad, bottom, hpad).
+		// Top padding only, same as renderFrame: the hint sits directly on
+		// the pane's last content row (no trailing blank line), and no
+		// border chrome for the host's own pane border to double up with.
+		Padding(padding, hpad, 0, hpad).
 		Render(strings.Join(rows, "\n"))
 }
 
@@ -167,12 +166,7 @@ func RenderFrame(t Theme, variant, title string, body []string, hint string, wid
 // hpad is the blank columns inside each side (frameHPad unless --hpad).
 func frameChrome(frameless bool) func(Theme, string, string, []string, string, int, int, int, int) string {
 	if frameless {
-		// A borderless dialog pads its bottom as it pads its top: with no
-		// border line closing it under the hint, the host pane's edge does,
-		// and the gap there should match the one above the title.
-		return func(t Theme, variant, title string, body []string, hint string, width, padding, inset, hpad int) string {
-			return renderFramelessH(t, variant, title, body, hint, width, padding, inset, hpad, padding)
-		}
+		return renderFramelessH
 	}
 	return renderFrameH
 }
