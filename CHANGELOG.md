@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the fifo) — even from a text field, where Esc alone first leaves the
   field. It turns the terminal's focus reporting on to hear it. For a host
   that floats dialogs over something clickable (a Rex layer).
+- `TROUPE_BLUR_CMD`: a shell command a dialog runs the moment it loses
+  focus, before it cancels, so a host can act on the click at once (close
+  what the dialog was opened from) instead of after the dialog's teardown.
 
 ### Changed
 

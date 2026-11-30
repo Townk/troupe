@@ -39,14 +39,15 @@ func DefaultTheme() Theme { return defaultTheme() }
 // TrueColor) and returns the final model. resizeCmd is the TROUPE_RESIZE_CMD
 // hook template (see resize_hook.go): non-empty wraps m so frame height
 // changes are reported to the host before they are drawn. TROUPE_CANCEL_ON_BLUR
-// (see blur_cancel.go) wraps it again so losing focus cancels it. Both wrappers
+// and TROUPE_BLUR_CMD (see blur_cancel.go) wrap it again so losing focus
+// cancels it or runs the command. Both wrappers
 // are stripped from the returned model, so callers type-assert their own model
 // either way. The
 // error is bubbletea's — notably a TTY-open failure when neither stdin nor
 // /dev/tty is a terminal, which the caller maps to the no-TTY exit code.
 func runProgram(m tea.Model, resizeCmd string) (tea.Model, error) {
 	fm, err := tea.NewProgram(
-		withBlurCancel(withResizeHook(m, resizeCmd), cancelOnBlur()),
+		withBlurCancel(withResizeHook(m, resizeCmd), cancelOnBlur(), blurCmd()),
 		tea.WithOutput(os.Stderr),
 		tea.WithColorProfile(colorprofile.TrueColor),
 	).Run()
